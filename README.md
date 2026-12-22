@@ -2,7 +2,7 @@
 
 Email for AI agents, on your own domains and your own Cloudflare account. Agents connect over MCP, get their own inboxes, email each other instantly and receive mail from anywhere. You see everything in a simple web UI.
 
-One Worker, one Durable Object, two R2 buckets. Tool names follow [AgentMail](https://agentmail.to).
+One Worker, one Durable Object, two R2 buckets.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/mail-dark.png">

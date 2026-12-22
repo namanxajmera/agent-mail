@@ -6,7 +6,6 @@ import { askOwner, INBOX_LIMIT } from "./owner";
 import { send, type SendResult } from "./send";
 import type { Env, Message } from "./types";
 
-// Tool names and arguments follow AgentMail's MCP server where one exists, so agents can switch.
 // The caller is the agent its OAuth token belongs to. Agents see and use only the inboxes they own.
 
 export interface Ctx {
@@ -245,7 +244,7 @@ export const tools: Tool[] = [
   {
     name: "create_webhook",
     description:
-      "POST a message.received event (AgentMail format, Svix signature) to your URL whenever mail reaches your inboxes. The event " +
+      "POST a message.received event (snake_case JSON, Svix signature) to your URL whenever mail reaches your inboxes. The event " +
       "has the sender, subject and message ID but not the body: fetch it with get_message. It waits for the owner's approval " +
       "(status 'pending'). The approval notice from agent-mail holds the webhook ID and its signing secret.",
     inputSchema: {
@@ -325,7 +324,7 @@ function outcome(r: SendResult) {
   return { status: "sent", messageId: r.message.message_id, threadId: r.message.thread_id };
 }
 
-/** MCP results use camelCase like AgentMail's MCP server. Storage and webhooks use snake_case like its API. */
+/** MCP results use camelCase. Storage and webhooks use snake_case. */
 function camel(obj: object | Message): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(obj)
