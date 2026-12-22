@@ -45,7 +45,7 @@ export interface Attachment {
   size: number;
 }
 
-/** Field names follow AgentMail's API so agents can switch between the two. */
+/** Storage and webhooks use these snake_case names. MCP results use camelCase. */
 export interface Message {
   inbox_id: string;
   thread_id: string;

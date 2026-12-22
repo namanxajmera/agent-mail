@@ -3,8 +3,8 @@ import type { Message } from "./types";
 const RETRY_DELAYS_MS = [0, 2_000, 10_000];
 
 /**
- * POSTs a `message.received` event in AgentMail's payload shape (without the body), signed the way Svix signs,
- * so a receiver built for AgentMail works unchanged. `extraHeaders` carries receiver auth, such as
+ * POSTs a `message.received` event (without the body), signed the way Svix signs.
+ * `extraHeaders` carries receiver auth, such as
  * `Authorization: Bearer <key>` for a Grok Bot routine.
  */
 export async function deliverWebhook(url: string, secret: string, message: Message, extraHeaders: Record<string, string> = {}): Promise<number> {
