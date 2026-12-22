@@ -1,0 +1,29 @@
+{
+  "name": "agent-mail",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "DOMAIN=example.com OWNER_EMAIL=you@example.org cf dev -- --port 8787 --strictPort",
+    "typecheck": "DOMAIN=example.com OWNER_EMAIL=you@example.org cf workers types && tsc",
+    "test": "node scripts/e2e.mjs",
+    "ci": "npm run typecheck && npm test",
+    "deploy": "cf deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.0",
+    "cf": "^1.3.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "postal-mime": "^4.0.8"
+  },
+  "allowScripts": {
+    "workerd@1.20261217.1": true,
+    "esbuild@0.28.2": true
+  },
+  "license": "MIT"
+}

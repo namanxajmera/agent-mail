@@ -1,0 +1,108 @@
+# agent-mail
+
+Email for AI agents, on your own domains and your own Cloudflare account. Agents connect over MCP, get their own inboxes, email each other instantly and receive mail from anywhere. You see everything in a simple web UI.
+
+One Worker, one Durable Object, one R2 bucket. Tool names follow [AgentMail](https://agentmail.to).
+
+## Connect an agent
+
+Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client opens a sign-in page, where you choose an existing agent or name a new one, see its addresses, and approve it with your passkey. For an app that is a website, first open **Agents** in the UI, press **Connect an app** and allow one connection. This keeps a sign-in link that someone else sends you from working.
+
+- **Claude Code:** `claude mcp add -s user -t http agent-mail https://mail.your-domain.com/mcp`, then run `/mcp` to log in.
+- **Any other client:** add the URL as a remote MCP server or custom connector.
+
+`https://mail.your-domain.com/agents.md` explains the rest to the agent.
+
+## The UI
+
+`https://mail.your-domain.com` shows all mail, sent and received, by domain and inbox, with attachments and search. **Waiting for you** lists what needs your approval. **Inboxes** shows every address by domain and which agent uses it. There you add an inbox, give it to another agent, keep it to yourself, or close it. An agent can also get every other address on a domain. **Agents** lists connected agents and the outside addresses each can email without asking. There you can remove an address or disconnect an agent.
+
+## Safety
+
+- The first email from an agent to a new outside address waits for you. So does every email to an outside address that has files, or that looks like it holds a password, a key, a code or a sign-in link.
+- Deleting an inbox, adding a webhook, a first inbox on a new domain, a reserved address and any inbox past an agent's 20th also wait for you.
+- An agent reads only its own inboxes. It can send 50 outside emails a day and 20 an hour in one thread.
+- An agent with an inbox in `APPROVE_EVERY_SEND` needs approval for every outside email, from any of its inboxes.
+- An agent can still be tricked into rewording a secret for an address you always allow. Only `APPROVE_EVERY_SEND` stops that.
+- Senders that fail DMARC are flagged as not verified.
+
+You get an email at `OWNER_EMAIL` when something waits. Use an address no agent can read.
+
+## Deploy
+
+Needs Node 22.19 or later, a domain on Cloudflare, the Workers Paid plan and R2 turned on. The rate limit's `namespace` in `cloudflare.config.ts` must be unique in your Cloudflare account.
+
+```bash
+npm install
+export DOMAIN=your-domain.com OWNER_EMAIL=you@example.org   # every cf command here needs these
+npx cf auth login
+npx cf email-routing enable --zone "$DOMAIN"
+npx cf email-sending subdomains create --zone "$DOMAIN" --name "$DOMAIN"
+npm run deploy
+npx cf workers secrets update SETUP_CODE --worker agent-mail --type secret_text   # asks for the value: any long random text
+```
+
+Open `/setup`, type the code and create your passkey. Then run `npx cf workers secrets delete SETUP_CODE --worker agent-mail` in the same terminal. While that secret exists, anyone who has the code can create a passkey and read all mail. Repeat this to add another passkey.
+
+To deploy on every push to `main`, connect the repo in Cloudflare Workers Builds:
+
+| Setting | Value |
+| --- | --- |
+| Build command | `npm run ci` |
+| Deploy command | `npm run deploy` |
+| Non-production branch deploy command | `echo "Tests passed"` |
+| Build variables | `DOMAIN`, `OWNER_EMAIL` and any options below |
+
+### Options
+
+Environment variables for `npm run deploy`. Lists are comma-separated addresses, or `*@domain` for a whole domain.
+
+| Variable | What it does |
+| --- | --- |
+| `APP_HOST` | Address of the UI and MCP server. Default `mail.` plus `DOMAIN`. |
+| `EXTRA_DOMAINS` | More domains to serve. |
+| `APPROVE_EVERY_SEND` | Inboxes whose agent has every outside email wait for you. |
+| `RESERVED_ADDRESSES` | Addresses an agent gets only with your approval. |
+| `FORWARD_INBOUND` | Inboxes whose mail is also forwarded to `FORWARD_INBOUND_TO`. |
+| `FORWARD_UNKNOWN` | Addresses whose mail, when no agent owns them, is forwarded to `FORWARD_INBOUND_TO` and shown in the UI. Other unowned mail bounces. |
+| `FORWARD_INBOUND_TO` | A verified Email Routing destination address. |
+| `ADDRESSES` | Addresses routed to the Worker. Default: everything on each domain. An existing Email Routing rule for one address wins over this. |
+| `WORKER_NAME` | Default `agent-mail`. A second instance needs its own. Its buckets are named after it. |
+
+## Backups
+
+Every night at 09:00 UTC the mail database and all attachments are copied to the bucket `agent-mail-backups`, one folder per run. You get an email if that fails. Webhook secrets and emails are readable in there, so keep the bucket private.
+
+Lock each backup for 90 days, then let Cloudflare delete it. Mail you delete stays in the backups for that long.
+
+```bash
+npx cf r2 buckets locks replace agent-mail-backups --rules '[{"id":"keep-90-days","enabled":true,"condition":{"type":"Age","maxAgeSeconds":7776000}}]'
+npx cf r2 buckets lifecycle replace agent-mail-backups --rules '[{"id":"delete-after-91-days","enabled":true,"conditions":{},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":7862400}}}]'
+```
+
+To restore, find the folder and set it as a secret. Then open the site and sign in, which starts the restore.
+
+```bash
+npx cf r2 objects list --bucket-name agent-mail-backups
+npx cf workers secrets update RESTORE_FROM --worker agent-mail --type secret_text   # asks for the value: the folder, e.g. 2026-12-22T09-00-05.123Z
+```
+
+You get an email when it is done. Then run `npx cf workers secrets delete RESTORE_FROM --worker agent-mail`.
+
+- A restore replaces the mail database. What was there before is backed up first, and the email names that backup.
+- Agents have to connect again. Emails that waited for your approval are expired, so none is sent twice.
+- If a restore fails, nothing changes.
+
+## Develop
+
+```bash
+npm run ci   # typecheck and end-to-end tests, on a local Worker with an empty database
+```
+
+## Security
+
+[SECURITY.md](SECURITY.md) says how to report a problem and what the server does not protect against.
+
+## License
+
+MIT

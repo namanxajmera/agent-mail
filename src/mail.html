@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mail</title>
+<!-- AI agents: read /agents.md for setup. -->
+<style>
+/*TOKENS*/
+body{display:grid;grid-template-columns:216px minmax(300px,380px) minmax(0,1fr);height:100dvh;overflow:hidden}
+button.quiet{border:0;background:none;color:var(--muted);padding:4px 6px}
+button.quiet:hover{color:var(--text)}
+svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+
+/* Sidebar */
+nav{display:flex;flex-direction:column;overflow-y:auto;padding:14px 8px 10px;background:var(--bg);border-right:1px solid var(--line)}
+nav a{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:var(--radius);color:var(--text)}
+nav a:hover{background:var(--hover)}
+nav a.on{background:var(--select)}
+nav a svg{color:var(--muted)}
+nav a span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav a i{margin-left:auto;font-style:normal;font-weight:600;font-variant-numeric:tabular-nums}
+nav .domain{margin-top:18px;color:var(--muted);font-weight:500}
+nav details a{color:var(--muted)}
+nav summary{padding:5px 8px;color:var(--muted);cursor:pointer;list-style-position:inside}
+nav footer{margin-top:auto;padding-top:16px}
+
+/* List */
+#list{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+#list header{padding:14px 16px 0;border-bottom:1px solid var(--line)}
+#list h1{font-size:15px;font-weight:600;margin:0;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.top h1{flex:1}
+.top a{font-weight:500}
+.field{display:grid;gap:6px;max-width:340px;margin:20px 0 0}
+.field label{font-weight:500}
+.field small{display:block}
+.check{margin:14px 0 0}
+.check input{vertical-align:-2px;margin:0 4px 0 0}
+.search{display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border-radius:var(--radius);background:var(--hover);color:var(--muted)}
+.search:focus-within{box-shadow:0 0 0 1.5px var(--link)}
+.search input{flex:1;min-width:0;border:0;padding:0;background:none;outline:0;color:var(--text)}
+.search kbd{font:11px/1 inherit;font-family:inherit}
+.search input:not(:placeholder-shown)+kbd{display:none}
+.tabs{display:flex;gap:16px;margin-top:8px}
+.tabs button{border:0;border-radius:0;background:none;padding:6px 0 8px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs button:hover{color:var(--text)}
+.tabs button[aria-pressed=true]{color:var(--text);border-color:var(--text);font-weight:500}
+#rows{flex:1;overflow-y:auto;overscroll-behavior:contain}
+.day{position:sticky;top:0;z-index:1;margin-right:1px;padding:9px 16px 6px;border-bottom:1px solid var(--line);background:var(--panel);color:var(--muted);font-size:11.5px;font-weight:500}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:10px;padding:9px 16px 10px;border-bottom:1px solid var(--line);color:var(--text)}
+.row:hover{background:var(--hover)}
+.row.on{background:var(--select)}
+.row>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .who{font-weight:600}
+.row .who em{font-style:normal;font-weight:400;color:var(--muted)}
+.row .meta{color:var(--muted);font-size:12px;text-align:right;font-variant-numeric:tabular-nums}
+.row .meta svg{width:13px;height:13px;vertical-align:-2px}
+.row .snippet{grid-column:1/-1;color:var(--muted)}
+#rows>button{display:block;margin:12px auto}
+.empty{padding:48px 24px;text-align:center;color:var(--muted)}
+
+/* Reader */
+#reader{overflow-y:auto;overscroll-behavior:contain}
+.page{max-width:820px;margin:0 auto;padding:26px 36px 64px}
+.page>h2{font-size:20px;line-height:1.3;font-weight:600;letter-spacing:-.012em;margin:0;overflow-wrap:anywhere}
+.sub{color:var(--muted);margin:4px 0 0}
+#back{display:none}
+.msg{border-top:1px solid var(--line);padding:18px 0}
+.page>h2+.msg,.sub+.msg{margin-top:18px}
+.msg>header{display:grid;grid-template-columns:32px minmax(0,1fr) auto;column-gap:12px;align-items:center}
+.face{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--select);font-weight:600;font-size:13px;grid-row:span 2}
+.msg .from{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msg .from small{font-weight:400;margin-left:4px}
+.msg .to{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;grid-column:2/-1}
+.msg time{color:var(--muted);font-size:12px}
+.msg.closed>header{cursor:pointer}
+.msg.closed .content{display:none}
+.content{padding:14px 0 0 44px}
+.text{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.6}
+iframe{display:block;width:100%;height:0;border:0;border-radius:var(--radius);background:#fff}
+.tools{display:flex;gap:4px;margin:8px 0 0 -6px}
+.note{color:var(--danger);margin-bottom:10px}
+.files{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.file{display:flex;align-items:center;gap:8px;max-width:280px;height:34px;padding:0 11px;border:1px solid var(--line);border-radius:var(--radius);color:var(--text)}
+button.file{font-weight:400}
+.file small{flex:none}
+.file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.label{margin:32px 0 8px;color:var(--muted);font-weight:500}
+.decide{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;padding:14px 0;margin-top:20px;background:var(--panel);border-top:1px solid var(--line)}
+dialog{width:min(1100px,100vw - 48px);height:calc(100dvh - 48px);max-width:none;max-height:none;padding:0;border:0;border-radius:10px;background:var(--panel);color:var(--text);overflow:hidden}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:rgb(0 0 0/.5)}
+dialog header{display:flex;align-items:center;gap:8px;padding:9px 10px 9px 16px;border-bottom:1px solid var(--line)}
+dialog header b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+dialog header small{flex:1;white-space:nowrap}
+dialog header a{padding:4px 6px;font-weight:500;white-space:nowrap}
+.view{flex:1;min-height:0;overflow:auto;display:grid;background:var(--bg)}
+.view img{max-width:100%;max-height:100%;margin:auto;object-fit:contain}
+.view iframe{height:100%;border-radius:0}
+.view pre{margin:0;padding:18px 20px;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.6 ui-monospace,Menlo,monospace;background:var(--panel)}
+.view .empty{margin:auto}
+.alert{color:var(--danger);font-weight:500}
+.allowed{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.allowed li{display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
+.allowed span{flex:1;min-width:0;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:88px minmax(0,1fr);gap:7px 12px;margin:20px 0;overflow-wrap:anywhere}
+dt{color:var(--muted)}
+dd{margin:0}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:9px 14px;border-radius:var(--radius);background:var(--text);color:var(--panel)}
+#toast:empty{display:none}
+#menu{display:none}
+
+@media (max-width:1000px){body{grid-template-columns:188px 300px minmax(0,1fr)}.page{padding:22px 22px 56px}.content{padding-left:0}}
+@media (max-width:760px){
+  body{grid-template-columns:minmax(0,1fr)}
+  #list{border:0}
+  #menu,#back{display:inline-flex}
+  #menu{margin-left:-6px}
+  #back{margin:-6px 0 10px -6px;align-items:center}
+  nav{position:fixed;inset:0 25% 0 0;z-index:3;transform:translateX(-101%);visibility:hidden;transition:transform .16s ease-out,visibility .16s}
+  nav a{min-height:36px}
+  body.menu nav{transform:none;visibility:visible;box-shadow:0 0 0 100vw rgb(0 0 0/.35)}
+  body:not(.open) #reader,body.open #list{display:none}
+  .page{padding:16px 16px 48px}
+  dialog{width:100vw;height:100dvh;border-radius:0}
+  .search kbd{display:none}
+  .search input{font-size:16px}
+}
+@media (prefers-reduced-motion:reduce){nav{transition:none!important}}
+</style>
+<nav aria-label="Mailboxes"></nav>
+<section id="list" aria-label="Conversations">
+  <header></header>
+  <div id="rows"></div>
+</section>
+<main id="reader"><noscript>This page needs JavaScript. AI agents: read /agents.md.</noscript></main>
+<dialog aria-label="Attachment"></dialog>
+<div id="toast" role="status"></div>
+<script>
+const $ = (selector) => document.querySelector(selector);
+const [nav, head, rows, reader, viewer, toast] = ["nav", "#list header", "#rows", "#reader", "dialog", "#toast"].map($);
+
+/** Builds an element. Text always goes in as text, never as HTML, because mail comes from strangers. */
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false && c !== ""));
+  return node;
+}
+const ICONS = {
+  mail: "M2 4.5h12v8H2zM2.3 5 8 9l5.7-4", clock: "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM8 5v3.2l2.2 1.3",
+  agents: "M8 8a2.6 2.6 0 1 0 0-5.2A2.6 2.6 0 0 0 8 8zM3 13.5c.5-2.4 2.4-3.6 5-3.6s4.5 1.2 5 3.6", search: "M7 2.8a4.2 4.2 0 1 0 0 8.4A4.2 4.2 0 0 0 7 2.8zM10.2 10.2 13.3 13.3",
+  inbox: "M2.5 9 4.2 3.5h7.6L13.5 9v3.5h-11zM2.5 9h3.3l.9 1.5h2.6l.9-1.5h3.3", clip: "M12.8 7.3 7.9 12.2a3 3 0 0 1-4.3-4.3l5.2-5.1a2 2 0 0 1 2.9 2.8L6.6 10.7a1 1 0 0 1-1.4-1.4l4.5-4.5", menu: "M2.5 5h11M2.5 8h11M2.5 11h11", back: "M9.5 3.5 5 8l4.5 4.5",
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("aria-hidden", "true");
+  svg.appendChild(document.createElementNS(svg.namespaceURI, "path")).setAttribute("d", ICONS[name]);
+  return svg;
+}
+let toastTimer;
+function say(text) {
+  toast.textContent = text;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.textContent = ""; }, 4000);
+}
+
+async function api(path, body) {
+  const res = await fetch("/api/" + path, body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (res.status === 401) { location.replace("/login" + location.hash); return new Promise(() => {}); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+// Formatting
+
+const query = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v)).toString();
+const bareId = (id) => id.replace(/^unowned:/, "");
+const plain = (id) => bareId(id).replace(/^\*@/, "any other address @ ");
+const shortName = (address) => address.startsWith("*") ? "any other address" : address.split("@")[0];
+const bare = (address) => address.match(/<([^>]*)>\s*$/)?.[1] ?? address;
+const nameOf = (address) => address.replace(/\s*<[^>]*>\s*$/, "").replace(/^"|"$/g, "") || bare(address);
+const size = (n) => n < 1048576 ? Math.ceil(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB";
+const time = (iso) => new Date(iso).toLocaleTimeString([], { timeStyle: "short" });
+function full(iso) {
+  if (!iso) return "never";
+  const days = daysAgo(iso), d = new Date(iso);
+  const date = days <= 0 ? "Today" : days === 1 ? "Yesterday" : d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
+  return date + ", " + time(iso);
+}
+const daysAgo = (iso) => Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 864e5);
+function group(iso) {
+  const days = daysAgo(iso), d = new Date(iso);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return "This week";
+  return d.toLocaleDateString([], { month: "long", ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
+}
+function shortDate(iso) {
+  const days = daysAgo(iso);
+  if (days <= 1) return time(iso);
+  return new Date(iso).toLocaleDateString([], days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" });
+}
+
+// The hash holds the view and what is open: #view/argument/open/thread, e.g. #inbox/claude%40example.com
+
+const read = () => { const [view, arg, open, thread] = location.hash.slice(1).split("/").map(decodeURIComponent); return { view: view || "all", arg: arg || "", open: open || "", thread: thread || "" }; };
+const link = (...parts) => "#" + parts.map((p) => encodeURIComponent(p ?? "")).join("/").replace(/\/+$/, "");
+const scopeOf = (r) => r.view + "/" + r.arg;
+
+// Sidebar
+
+async function sidebar() {
+  const { domains, mailboxes, waiting } = await api("overview");
+  const here = read();
+  const item = (view, arg, label, { mark, count, title } = {}) => el("a", { href: link(view, arg), title: title ?? "", className: here.view === view && here.arg === arg ? "on" : "" },
+    mark && icon(mark), el("span", {}, label), count ? el("i", {}, count) : null);
+  const isOtherOpen = nav.querySelector("details[open]");
+  nav.replaceChildren(
+    item("all", "", "All mail", { mark: "mail" }), item("waiting", "", "Waiting for you", { mark: "clock", count: waiting }), item("inboxes", "", "Inboxes", { mark: "inbox" }), item("agents", "", "Agents", { mark: "agents" }),
+    ...domains.flatMap((domain) => {
+      const boxes = mailboxes.filter((m) => m.address.endsWith("@" + domain));
+      const box = (m) => item("inbox", m.address, shortName(m.address), { title: m.address + (m.agent ? ` (agent ${m.agent})` : "") });
+      const others = boxes.filter((m) => !m.agent);
+      const heading = item("domain", domain, domain);
+      heading.classList.add("domain");
+      return [heading, ...boxes.filter((m) => m.agent).map(box),
+        others.length ? el("details", { title: "Addresses no agent can read", open: !!isOtherOpen || others.some((m) => m.address === here.arg) }, el("summary", {}, "Only you"), others.map(box)) : null];
+    }).filter(Boolean),
+    el("footer", {}, el("button", { className: "quiet", onclick: async () => { await api("logout", {}); location.replace("/login"); } }, "Sign out")));
+}
+
+// Middle column
+
+const filter = { q: "", label: "" };
+let shownScope = "";
+let offset = 0;
+
+function row({ href, id, who, prefix, meta, title, snippet, tip }) {
+  const node = el("a", { className: "row", href, title: tip ?? "" }, el("span", { className: "who" }, prefix && el("em", {}, prefix + " "), who),
+    el("span", { className: "meta" }, meta), el("span", { className: snippet === undefined ? "snippet" : "title" }, title), snippet === undefined ? null : el("span", { className: "meta" }, tip ? shortName(tip) : ""),
+    snippet === undefined ? null : el("span", { className: "snippet" }, snippet || " "));
+  node.dataset.id = id;
+  return node;
+}
+const empty = (text) => el("p", { className: "empty" }, text);
+const menuButton = () => el("button", { id: "menu", className: "quiet", ariaLabel: "Mailboxes", onclick: () => document.body.classList.add("menu") }, icon("menu"));
+const heading = (text, extra) => el("div", { className: "top" }, menuButton(), el("h1", { title: text }, text), extra);
+
+function mailHeader(route) {
+  const search = el("input", { type: "search", placeholder: "Search", value: filter.q, ariaLabel: "Search this mailbox" });
+  let timer;
+  search.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { filter.q = search.value.trim(); loadMail(route, true); }, 200); };
+  const tabs = [["", "All"], ["received", "Received"], ["sent", "Sent"]].map(([value, label]) => {
+    const tab = el("button", { ariaPressed: String(filter.label === value), onclick: () => {
+      filter.label = value;
+      tabs.forEach((t) => { t.ariaPressed = String(t === tab); });
+      loadMail(route, true);
+    } }, label);
+    return tab;
+  });
+  head.replaceChildren(heading(route.view === "all" ? "All mail" : plain(route.arg)),
+    el("label", { className: "search" }, icon("search"), search, el("kbd", {}, "/")), el("div", { className: "tabs" }, tabs));
+}
+
+/** Loads the first page, or the next one. Drops the answer when the view or filter changed meanwhile. */
+async function loadMail(route, isRestart) {
+  const asked = scopeOf(route) + JSON.stringify(filter);
+  const from = isRestart ? 0 : offset;
+  const threads = await api("threads?" + query({ [route.view]: route.arg, ...filter, offset: from }));
+  if (asked !== scopeOf(read()) + JSON.stringify(filter)) return;
+  offset = from + threads.length;
+  const last = isRestart ? "" : [...rows.querySelectorAll(".day")].pop()?.textContent;
+  let day = last;
+  const nodes = threads.flatMap((m) => {
+    const isSent = m.labels.includes("sent"), label = group(m.timestamp);
+    const node = row({
+      id: m.inbox_id + "/" + m.thread_id, href: link(route.view, route.arg, m.inbox_id, m.thread_id),
+      prefix: isSent ? "To" : "", who: isSent ? m.to.map(nameOf).join(", ") : nameOf(m.from),
+      meta: [m.has_files && icon("clip"), " " + shortDate(m.timestamp)], title: (m.subject || "(no subject)") + (m.count > 1 ? `  (${m.count})` : ""),
+      snippet: m.preview, tip: route.view === "inbox" ? undefined : bareId(m.inbox_id),
+    });
+    const divider = label !== day ? el("div", { className: "day" }, label) : null;
+    day = label;
+    return divider ? [divider, node] : [node];
+  });
+  rows.querySelector("button")?.remove();
+  if (isRestart) rows.replaceChildren();
+  rows.append(...nodes);
+  if (threads.length === 50) rows.append(el("button", { onclick: () => loadMail(route) }, "Show older"));
+  if (!offset) rows.append(empty(filter.q ? "Nothing matches." : "No mail yet."));
+  mark();
+}
+
+/** Highlights the open row. */
+function mark() {
+  const { open, thread } = read();
+  const id = thread ? open + "/" + thread : open;
+  for (const r of rows.querySelectorAll(".row")) r.classList.toggle("on", !!id && r.dataset.id === id);
+}
+
+// Reader
+
+/**
+ * Shows email HTML in a frame that cannot run scripts. Remote images stay blocked until asked for, because loading
+ * one tells the sender the mail was opened.
+ */
+function htmlFrame(html) {
+  const frame = el("iframe", { title: "Message" });
+  frame.setAttribute("sandbox", "allow-same-origin allow-popups allow-popups-to-escape-sandbox");
+  const fit = () => { const d = frame.contentDocument; if (d?.body) frame.style.height = Math.ceil(Math.max(d.body.scrollHeight, d.body.getBoundingClientRect().height)) + "px"; };
+  frame.onload = () => { fit(); new ResizeObserver(fit).observe(frame.contentDocument.body); };
+  frame.show = (withImages) => {
+    frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:${withImages ? " https:" : ""}">
+      <meta name="referrer" content="no-referrer"><base target="_blank"><style>html{overflow-y:hidden}body{font:14px/1.6 system-ui,sans-serif;color:#1c1c1a;margin:0;padding:${matchMedia("(prefers-color-scheme:dark)").matches ? "16px" : "1px 0"};height:auto!important;overflow-wrap:anywhere}img{max-width:100%;height:auto}${withImages ? "" : "img{visibility:hidden}"}</style>` + html;
+  };
+  frame.show(false);
+  return frame;
+}
+
+/** Plain text with working links. */
+const linked = (text) => text.split(/(https?:\/\/[^\s<>"')\]]+)/).map((part, i) => i % 2 ? el("a", { href: part, target: "_blank", rel: "noopener noreferrer" }, part) : part);
+
+/** Plain text, with the quoted earlier mail folded away. */
+function textBody(text) {
+  const at = text.search(/^(On .{5,200}wrote:|-{2,} ?Original Message ?-{2,}|>.*)\s*$/m);
+  if (at <= 0) return el("div", { className: "text" }, linked(text.trim()));
+  const quoted = el("div", { className: "text", hidden: true }, linked(text.slice(at).trim()));
+  quoted.style.color = "var(--muted)";
+  const more = el("button", { className: "quiet", onclick: () => { quoted.hidden = false; more.remove(); } }, "Show quoted text");
+  return el("div", {}, el("div", { className: "text" }, linked(text.slice(0, at).trim())), el("div", { className: "tools" }, more), quoted);
+}
+
+function body(m) {
+  if (!m.html) return [textBody(m.text || "")];
+  const frame = htmlFrame(m.html), text = textBody(m.text || "");
+  text.hidden = true;
+  const images = /<img|url\(/i.test(m.html) && el("button", { className: "quiet", onclick: () => { frame.show(true); images.remove(); } }, "Load images");
+  const swap = el("button", { className: "quiet", onclick: () => { text.hidden = !text.hidden; frame.hidden = !frame.hidden; swap.textContent = text.hidden ? "View as text" : "View original"; } }, "View as text");
+  return [frame, text, el("div", { className: "tools" }, images, m.text && swap)];
+}
+
+/** How the page can show a file: "image", "pdf", "text", or "" when it cannot. */
+function kindOf({ content_type: type, filename }) {
+  if (/^image\/(png|jpe?g|gif|webp|avif|bmp|svg\+xml)/i.test(type)) return "image";
+  if (/^application\/pdf/i.test(type) || /\.pdf$/i.test(filename)) return "pdf";
+  if (/^image\/|^(audio|video)\//i.test(type)) return "";
+  return /^text\/|^application\/(json|xml|csv|x-yaml|yaml)/i.test(type) || /\.(txt|md|csv|tsv|json|xml|ya?ml|log|ics|eml)$/i.test(filename) ? "text" : "";
+}
+
+const MAX_TEXT = 500_000;
+/**
+ * Shows a file inside the page. Files come from strangers, so each is shown only as an image, a PDF or plain text.
+ * An HTML file is shown as its source and never runs.
+ */
+async function openFile(a, url) {
+  const kind = kindOf(a), view = el("div", { className: "view" }, empty(kind ? "Loading" : "This type of file has no preview."));
+  const close = el("button", { className: "quiet", autofocus: true, onclick: () => viewer.close() }, "Close");
+  const download = el("a", { href: url }, "Download");
+  viewer.replaceChildren(el("header", {}, el("b", { title: a.filename }, a.filename), el("small", {}, size(a.size)), download, close), view);
+  viewer.showModal();
+  if (!kind) return;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("This file could not be loaded.");
+    const bytes = await res.arrayBuffer();
+    if (!view.isConnected || !viewer.open) return;
+    if (kind === "text") {
+      const text = new TextDecoder().decode(bytes.slice(0, MAX_TEXT));
+      view.replaceChildren(el("pre", {}, text + (bytes.byteLength > MAX_TEXT ? "\n\nThe rest is not shown. Download the file to read all of it." : "")));
+      return;
+    }
+    const local = URL.createObjectURL(new Blob([bytes], { type: kind === "pdf" ? "application/pdf" : a.content_type }));
+    viewer.addEventListener("close", () => URL.revokeObjectURL(local), { once: true });
+    if (kind === "pdf") view.replaceChildren(el("iframe", { src: local, title: a.filename }));
+    else view.replaceChildren(el("img", { src: local, alt: a.filename, onerror: () => view.replaceChildren(empty("This image could not be shown.")) }));
+  } catch (err) {
+    view.replaceChildren(empty(err.message));
+  }
+}
+viewer.addEventListener("click", (e) => { if (e.target === viewer) viewer.close(); });
+// The event comes late, so another file may be open by then.
+viewer.addEventListener("close", () => { if (!viewer.open) viewer.replaceChildren(); });
+
+const files = (attachments, where) => attachments?.length ? el("div", { className: "files" }, attachments.map((a) => {
+  const inside = [icon("clip"), el("span", {}, a.filename), el("small", {}, a.attachment_id ? size(a.size) : "not stored")];
+  return a.attachment_id ? el("button", { className: "file", title: a.filename, onclick: () => openFile(a, "/api/file?" + query({ ...where, id: a.attachment_id })) }, inside) : el("div", { className: "file" }, inside);
+})) : null;
+
+function message(m, isOpen) {
+  const content = el("div", { className: "content" });
+  const to = el("div", { className: "to" });
+  const fill = () => {
+    to.textContent = "to " + m.to.map(bare).join(", ") + (m.cc.length ? ", cc " + m.cc.map(bare).join(", ") : "");
+    content.append(...[m.sender_verified ? null : el("div", { className: "note" }, "This sender could not be verified. The address may be forged."), ...body(m),
+      files(m.attachments, { inbox: m.inbox_id, message: m.message_id })].filter(Boolean));
+  };
+  const node = el("article", { className: "msg" + (isOpen ? "" : " closed") },
+    el("header", {}, el("div", { className: "face", ariaHidden: "true" }, nameOf(m.from)[0]?.toUpperCase()),
+      el("div", { className: "from" }, nameOf(m.from), nameOf(m.from) !== bare(m.from) && el("small", {}, bare(m.from))), el("time", {}, full(m.timestamp)), to), content);
+  if (isOpen) fill();
+  else {
+    to.textContent = m.preview;
+    const open = () => { if (!node.classList.contains("closed")) return; node.classList.remove("closed"); header.removeAttribute("tabindex"); fill(); };
+    const header = Object.assign(node.firstChild, { tabIndex: 0, role: "button", onclick: open, onkeydown: (e) => { if (e.key === "Enter") open(); } });
+  }
+  return node;
+}
+
+const backButton = () => { const { view, arg } = read(); return el("button", { id: "back", className: "quiet", onclick: () => { location.hash = link(view, arg); } }, icon("back"), "Back"); };
+const pageOf = (title, sub, ...children) => el("div", { className: "page" }, backButton(), el("h2", {}, title), sub && el("p", { className: "sub" }, sub), ...children);
+
+async function openThread({ open, thread }) {
+  const messages = await api("thread?" + query({ inbox: open, thread }));
+  if (!messages.length) return empty("This conversation no longer exists.");
+  return pageOf(messages[0].subject || "(no subject)", plain(open), messages.map((m, i) => message(m, i === messages.length - 1)));
+}
+
+/** A button that calls the API, says what happened and redraws. */
+function action(label, className, path, payload, done, question) {
+  const button = el("button", { className, onclick: async () => {
+    if (question && !confirm(question)) return;
+    const all = button.parentElement.querySelectorAll("button");
+    all.forEach((b) => { b.disabled = true; });
+    try { await api(path, typeof payload === "function" ? payload() : payload); say(done); } catch (err) { say(err.message); }
+    shownScope = "";
+    const { view, arg, open } = read();
+    if (view === "waiting" || open === "new") history.replaceState(null, "", link(view, arg));
+    await show();
+  } }, label);
+  return button;
+}
+
+/** Views whose middle column lists things to act on: each returns the rows and, for the open one, its page. */
+const views = {
+  async waiting(open) {
+    const { held, requests } = await api("waiting");
+    const items = [
+      ...held.map((h) => ({ id: h.id, who: h.message.subject || "(no subject)", title: `${plain(h.message.inbox_id)} to ${h.message.to.map(nameOf).join(", ")}`, meta: "Email", page: () => pageOf(h.message.subject || "(no subject)", null,
+        el("dl", {}, el("dt", {}, "From"), el("dd", {}, h.message.inbox_id), ...["to", "cc", "bcc"].filter((k) => h.message[k]?.length).flatMap((k) => [el("dt", {}, k[0].toUpperCase() + k.slice(1)), el("dd", {}, h.message[k].join(", "))]),
+          h.newRecipients.length ? [el("dt", {}, "First email to"), el("dd", {}, h.newRecipients.join(", "))] : null),
+        h.message.warnings?.length ? el("p", { className: "text alert", role: "alert" }, "Check this one. It looks like it has " + h.message.warnings.join(" and ") + ".") : null,
+        ...body(h.message), files(h.message.attachments, { hold: h.id }),
+        h.allText && el("p", { className: "label" }, "All text in it, also hidden text"), h.allText && el("div", { className: "text" }, linked(h.allText)),
+        h.original && el("p", { className: "label" }, "In reply to"), h.original && message({ ...h.original, to: [h.message.inbox_id], cc: [], preview: "" }, true),
+        el("div", { className: "decide" }, action(h.newRecipients.length ? "Send once" : "Send", "primary", "held", { id: h.id, action: "send" }, "Sent"),
+          h.newRecipients.length ? action("Send and always allow", "", "held", { id: h.id, action: "always" }, "Sent. Later emails to this address need no approval.") : null,
+          action("Block", "danger", "held", { id: h.id, action: "block" }, "Blocked"))) })),
+      ...requests.map((r) => ({ id: r.id, who: r.title[0].toUpperCase() + r.title.slice(1), title: "Asked by " + r.agent, meta: "Request", page: () => pageOf(`Let ${r.agent} ${r.title}?`, null, el("p", { className: "text" }, r.detail),
+        el("div", { className: "decide" }, action("Approve", "primary", "request", { id: r.id, action: "approve" }, "Approved"), action("Deny", "danger", "request", { id: r.id, action: "deny" }, "Denied"))) })),
+    ];
+    return { title: "Waiting for you", items, none: "Nothing is waiting for you.", open };
+  },
+  async inboxes(open) {
+    const [{ domains, mailboxes }, agents] = await Promise.all([api("overview"), api("agents")]);
+    const chooser = (current) => el("select", { id: "owner" }, agents.map((a) => el("option", { value: a.agentId, selected: a.name === current }, a.name)), el("option", { value: "", selected: !current }, "Only me"));
+    const assign = (label, address, done) => action(label, "primary", "inbox", () => ({ action: "assign", address: address(), agent: $("#owner").value }), done);
+    const field = (label, control, note) => el("div", { className: "field" }, el("label", { htmlFor: control.id }, label), control, note && el("small", {}, note));
+    const items = mailboxes.map((m) => {
+      const isRest = m.address.startsWith("*"), domain = m.address.split("@")[1];
+      const rest = isRest ? null : mailboxes.find((o) => o.address === "*@" + domain);
+      const whenClosed = rest ? (rest.agent ?? "you") + " gets it, as any other address @ " + domain : m.isKeptWhenClosed ? "Only you get it" : "It is refused";
+      return { id: m.address, who: plain(m.address), title: m.isOpen ? m.agent ?? "Only you" : "New mail: " + whenClosed[0].toLowerCase() + whenClosed.slice(1), meta: m.isOpen ? "" : "No inbox", group: domain, page: () => pageOf(plain(m.address), null,
+        el("dl", {}, el("dt", {}, m.isOpen ? "Read by" : "Older mail"), el("dd", {}, m.agent ? m.agent + " and you" : "Only you"),
+          el("dt", {}, "New mail"), el("dd", {}, (m.isOpen ? "Stored here" : whenClosed) + (m.forwardsTo ? ", with a copy to " + m.forwardsTo : "")),
+          m.agent && [el("dt", {}, "Sending"), el("dd", {}, isRest ? "Not possible from here" : m.approvesEverySend ? "You approve every email to an outside address" : "You approve the first email to each outside address, and every file")],
+          el("dt", {}, "Mail"), el("dd", {}, el("a", { href: link("inbox", m.address) }, "Open this mailbox"))),
+        field("Who can use it", chooser(m.agent), m.agent ? "Another agent also gets the mail already in it." : "An agent does not get the mail that came while only you had it."),
+        el("div", { className: "decide" }, assign("Save", () => m.address, "Saved"),
+          m.isOpen && action("Close inbox", "danger", "inbox", { action: "close", address: m.address }, m.address + " is closed",
+            `Close ${plain(m.address)}? You keep its mail.` + (m.agent ? ` ${m.agent} loses access, and its emails that wait for approval are cancelled.` : "") + ` New mail to it: ${whenClosed[0].toLowerCase() + whenClosed.slice(1)}.`))) };
+    });
+    const create = () => {
+      const local = el("input", { id: "address", placeholder: "billing", autocomplete: "off", autocapitalize: "none" }), domain = el("select", { id: "domain" }, domains.map((d) => el("option", {}, d)));
+      const isRest = el("input", { type: "checkbox", id: "rest", onchange: () => { local.disabled = isRest.checked; } });
+      return pageOf("New inbox", null, field("Address", local), field("Domain", domain),
+        el("p", { className: "check" }, el("label", {}, isRest, " All other addresses on this domain, also ones that do not exist yet")),
+        field("Who can use it", chooser(agents[0]?.name)),
+        el("div", { className: "decide" }, assign("Create inbox", () => (isRest.checked ? "*" : local.value) + "@" + domain.value, "Saved")));
+    };
+    items.sort((a, b) => domains.indexOf(a.group) - domains.indexOf(b.group));
+    return { title: "Inboxes", items, none: "No inboxes yet.", open, create, extra: el("a", { href: link("inboxes", "", "new") }, "New inbox") };
+  },
+  async agents(open) {
+    const perDomain = (a) => Object.entries(Object.groupBy(a.inboxes, (i) => i.split("@")[1]));
+    // An app on a computer takes its sign-in code on localhost, so its address proves nothing about which app it is.
+    const isLocal = (site) => ["localhost", "127.0.0.1", "[::1]"].includes(site);
+    const signsInAt = (app) => app.sites.filter((s) => !isLocal(s)).join(", ") || "an app on a computer";
+    const appNames = (a) => [...new Set(a.apps.map((app) => app.name))].join(", ");
+    const items = (await api("agents")).map((a) => ({ id: a.agentId, who: a.name, title: [appNames(a), perDomain(a).map(([domain, ids]) => `${ids.length} on ${domain}`).join(", ") || "No inboxes"].filter(Boolean).join(" · "), meta: a.apps.length ? "" : "Signed out", page: () => pageOf(a.name, null,
+      el("p", { className: "label" }, "Connected apps"),
+      a.apps.length ? el("ul", { className: "allowed" }, a.apps.map((app) => el("li", {},
+        el("span", {}, el("div", {}, app.name), el("div", { className: "sub" }, `${signsInAt(app)}, last renewed ${full(app.renewedAt)}`)),
+        action("Sign out", "quiet", "disconnect-app", { id: a.agentId, clientId: app.clientId }, app.name + " is signed out", `Sign ${app.name} out of ${a.name}? To use it again, you must approve a new sign-in.`)))) : null,
+      el("p", { className: "sub" }, a.apps.length ? "Each app chooses the name shown here." : "No app is signed in."),
+      perDomain(a).flatMap(([domain, ids], _, all) => [el("p", { className: "label" }, domain),
+        el("ul", { className: "allowed" }, el("li", {}, el("span", {}, ids.map((i) => el("div", {}, el("a", { href: link("inboxes", "", i) }, plain(i))))),
+          all.length > 1 && action("Remove from domain", "quiet", "leave", { id: a.agentId, domain }, `${a.name} is off ${domain}`,
+            `Remove ${a.name} from ${domain}? It loses these inboxes and their mail, and its emails from there that wait for approval are cancelled. The inboxes stay open, only for you:\n\n${ids.map(plain).join("\n")}`)))]),
+      el("p", { className: "label" }, "Activity"),
+      el("dl", {}, el("dt", {}, "Last seen"), el("dd", {}, full(a.lastSeen)),
+        el("dt", {}, "Last received"), el("dd", {}, full(a.lastReceived)), el("dt", {}, "Last sent"), el("dd", {}, full(a.lastSent)), el("dt", {}, "Unread"), el("dd", {}, a.unread),
+        a.webhooks.map((w) => [el("dt", {}, "Webhook"), el("dd", {}, new URL(w.url).host + ", " + (w.status === null ? "not called yet" : (w.status >= 200 && w.status < 300 ? "working" : `failing (${w.status || "no response"})`) + ", " + full(w.at)))]).flat()),
+      el("p", { className: "label" }, "Can email without asking you"),
+      a.allowed.length ? el("ul", { className: "allowed" }, a.allowed.map((address) => el("li", {}, el("span", {}, address),
+        action("Remove", "quiet", "disallow", { id: a.agentId, address }, "Removed. The next email to it waits for you.")))) : null,
+      el("p", { className: "sub" }, a.approvesEverySend ? "You approve every outside email from this agent" + (a.allowed.length ? ", so this list is not used now." : ".") : a.allowed.length ? "Each entry is one exact address. An email with files or a likely secret still waits for you." : "No outside address."),
+      el("div", { className: "decide" },
+        a.apps.length > 1 && action("Sign out of every app", "danger", "disconnect", { id: a.agentId }, a.name + " is signed out", `Sign ${a.name} out of every app? It keeps its mail.`),
+        action("Remove agent", "danger", "remove", { id: a.agentId }, a.name + " is removed",
+          `Remove ${a.name}? This cannot be undone. It is signed out of every app, and its emails and requests that wait for approval are cancelled. ` + (a.inboxes.length ? `You keep its mail. Its inboxes stay open, only for you:\n\n${a.inboxes.map(plain).join("\n")}` : "")))) }));
+    const create = () => pageOf("Connect an app", null,
+      el("dl", {}, el("dt", {}, "Address"), el("dd", {}, location.origin + "/mcp")),
+      el("p", { className: "text" }, "Add this address to your AI app as a remote MCP server. If the app is a website, such as claude.ai or Poke, also allow the connection here. An app on this computer, such as Claude Code, does not need that."),
+      el("div", { className: "decide" }, action("Allow one connection", "primary", "connect", {}, "Allowed for 10 minutes. Now approve it on the sign-in page.")));
+    return { title: "Agents", items, none: "No agents yet.", open, create, extra: el("a", { href: link("agents", "", "new") }, "Connect an app") };
+  },
+};
+
+let turn = 0;
+async function show() {
+  const mine = ++turn, route = read(), scope = scopeOf(route), isSame = scope === shownScope;
+  document.body.classList.remove("menu");
+  document.body.classList.toggle("open", !!route.open);
+  try {
+    let page = null;
+    if (views[route.view]) {
+      const { title, items, none, open, extra, create } = await views[route.view](route.open);
+      if (mine !== turn) return;
+      head.replaceChildren(heading(title, extra));
+      rows.replaceChildren(...(items.length ? items.flatMap((i, n) => [i.group && i.group !== items[n - 1]?.group && el("div", { className: "day" }, i.group), row({ ...i, href: link(route.view, "", i.id) })].filter(Boolean)) : [empty(none)]));
+      page = open === "new" && create ? create() : items.find((i) => i.id === open)?.page() ?? null;
+      isSame || (rows.scrollTop = 0);
+    } else {
+      if (!isSame) {
+        filter.q = "";
+        mailHeader(route);
+        await loadMail(route, true);
+        rows.scrollTop = 0;
+      }
+      if (route.thread) page = await openThread(route);
+      if (mine !== turn) return;
+    }
+    shownScope = scope;
+    reader.replaceChildren(page ?? empty(rows.querySelector(".row") ? "Select something to read it." : ""));
+    reader.scrollTop = 0;
+    mark();
+    if (!isSame) await sidebar();
+  } catch (err) {
+    if (mine === turn) reader.replaceChildren(empty(err.message));
+  }
+}
+
+/** Picks up new mail while the page is visible and the list is at its first page. */
+async function refresh() {
+  if (document.hidden) return;
+  const route = read();
+  await sidebar();
+  if (!views[route.view] && offset <= 50 && rows.scrollTop < 50) await loadMail(route, true);
+}
+setInterval(() => refresh().catch(() => {}), 30_000);
+
+addEventListener("keydown", (e) => {
+  if (viewer.open) return;
+  if (e.key === "Escape") { document.body.classList.remove("menu"); e.target.blur?.(); }
+  if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  if (e.key === "/") { e.preventDefault(); head.querySelector("input")?.focus(); }
+  const step = { j: 1, ArrowDown: 1, k: -1, ArrowUp: -1 }[e.key];
+  if (!step) return;
+  const all = [...rows.querySelectorAll(".row")], next = all[all.findIndex((r) => r.classList.contains("on")) + step];
+  if (next) { e.preventDefault(); next.click(); next.scrollIntoView({ block: "nearest" }); }
+});
+addEventListener("click", (e) => { if (document.body.classList.contains("menu") && !nav.contains(e.target) && !e.target.closest?.("#menu")) document.body.classList.remove("menu"); });
+addEventListener("hashchange", () => { viewer.close(); show(); });
+show();
+</script>
+</html>
