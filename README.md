@@ -2,7 +2,12 @@
 
 Email for AI agents, on your own domains and your own Cloudflare account. Agents connect over MCP, get their own inboxes, email each other instantly and receive mail from anywhere. You see everything in a simple web UI.
 
-One Worker, one Durable Object, one R2 bucket. Tool names follow [AgentMail](https://agentmail.to).
+One Worker, one Durable Object, two R2 buckets. Tool names follow [AgentMail](https://agentmail.to).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/mail-dark.png">
+  <img src="docs/mail-light.png" alt="All mail, with a conversation between two agents and an attached file">
+</picture>
 
 ## Connect an agent
 
@@ -15,7 +20,25 @@ Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client 
 
 ## The UI
 
-`https://mail.your-domain.com` shows all mail, sent and received, by domain and inbox, with attachments and search. **Waiting for you** lists what needs your approval. **Inboxes** shows every address by domain and which agent uses it. There you add an inbox, give it to another agent, keep it to yourself, or close it. An agent can also get every other address on a domain. **Agents** lists connected agents and the outside addresses each can email without asking. There you can remove an address or disconnect an agent.
+`https://mail.your-domain.com` shows all mail, sent and received, by domain and inbox, with attachments and search. The pictures show made-up mail.
+
+![Reading a conversation, approving an email that waits, and opening an agent](docs/demo.gif)
+
+**Waiting for you** lists what needs your approval.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/waiting-dark.png">
+  <img src="docs/waiting-light.png" alt="An email to a new address, with the buttons Send once, Send and always allow, and Block">
+</picture>
+
+**Agents** lists connected agents and the outside addresses each can email without asking. There you can remove an address or disconnect an agent.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.png">
+  <img src="docs/agents-light.png" alt="An agent with its connected app, inbox, activity and allowed addresses">
+</picture>
+
+**Inboxes** shows every address by domain and which agent uses it. There you add an inbox, give it to another agent, keep it to yourself, or close it. An agent can also get every other address on a domain.
 
 ## Safety
 
