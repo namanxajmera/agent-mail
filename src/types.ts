@@ -11,7 +11,7 @@ export interface Env {
   OWNER_EMAIL: string;
   /**
    * Comma-separated inboxes, or `*@domain` for all inboxes on a domain. Every email they send to an outside address
-   * is held for the owner, who can only send it once or block it. Optional.
+   * is held for the owner, who can only send it once or block it. The owner's choice for a domain in the UI wins. Optional.
    */
   APPROVE_EVERY_SEND?: string;
   /** Comma-separated inboxes, or `*@domain`, whose inbound mail is also forwarded to FORWARD_INBOUND_TO. Optional. */

@@ -52,7 +52,7 @@ export async function decideHeld(env: Env, holdId: string, action: string): Prom
     await office.moveHold(holdId, "sent", "held");
     throw err;
   }
-  // A hold from an inbox in APPROVE_EVERY_SEND has no new recipients, so it never allows future sends.
+  // A hold made because every send needs approval has no new recipients, so it never allows future sends.
   if (action === "always") await office.allow(held.agentId, held.newRecipients);
   await notifyAgent(env, out.inbox_id, `Sent: ${out.subject}`, `The owner approved your email to ${to}. It has been sent.`, sent.thread_id);
 }
@@ -75,6 +75,14 @@ export async function assignInbox(env: Env, address: string, agentId: string): P
         "Look at it with list_messages, and answer in the same conversation with reply_to_message.");
   }
   if (before) await tellLost(env, before, inboxId);
+}
+
+/** Sets whether every outside email from a domain waits for the owner. From then on APPROVE_EVERY_SEND does not count there. */
+export async function chooseApproval(env: Env, domain: string, isEverySend: unknown): Promise<void> {
+  if (!domains(env).includes(domain)) throw new Error(`This server does not serve ${domain}.`);
+  // A broken request must not turn a safety control off.
+  if (typeof isEverySend !== "boolean") throw new Error("Say whether every email waits: true or false.");
+  await env.POST_OFFICE.getByName("mail").chooseApproval(domain, isEverySend);
 }
 
 /** Renames an agent. Its addresses stay the same. */

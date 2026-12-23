@@ -533,6 +533,37 @@ check("the owner sees the draft and the question", held?.original?.text.includes
 await act("held", { id: held.id, action: "always" });
 check("the next reply is held again", (await answer()).status === "held");
 
+// The owner chooses per domain whether every outside email waits
+
+await act("held", { id: (await ui("waiting")).held.find((h) => h.message.inbox_id === `support@${SUPPORT}`)?.id, action: "block" });
+const choose = (domain, isEverySend) => act("approval", { domain, isEverySend });
+const approvals = async () => (await ui("overview")).approvals;
+const fromSupport = (text) => answer({ text });
+check("APPROVE_EVERY_SEND counts until the owner chooses", (await approvals())[SUPPORT].isEverySend && !(await approvals())[SUPPORT].isChosen && !(await approvals())[MAIN].isEverySend, await approvals());
+const noChoice = [await choose(SUPPORT), await choose(SUPPORT, "false"), await choose("elsewhere.example", false)];
+check("a broken choice changes nothing", noChoice.every((r) => r.status === 409) && !(await approvals())[SUPPORT].isChosen, noChoice);
+const byAgent = await post("/api/approval", { domain: SUPPORT, isEverySend: false }, { authorization: `Bearer ${S}`, origin: BASE });
+check("an agent cannot change it", byAgent.status === 401 && (await approvals())[SUPPORT].isEverySend, byAgent);
+await choose(SUPPORT, false);
+const firstMail = await fromSupport("After the switch.");
+[held] = (await ui("waiting")).held.filter((h) => h.message.inbox_id === `support@${SUPPORT}`);
+check("the owner's choice wins, and a new address still waits", firstMail.status === "held" && held?.newRecipients.join() === "customer@example.org" && (await approvals())[SUPPORT].isChosen, { firstMail, held });
+await act("held", { id: held?.id, action: "always" });
+check("then an allowed address needs no approval", (await fromSupport("No wait.")).status === "sent");
+await choose(SUPPORT, true);
+check("turned on again, the allowed address waits too", (await fromSupport("Wait.")).status === "held"
+  && (await ui("agents")).find((a) => a.inboxes.includes(`support@${SUPPORT}`)).approvesEverySend);
+const F = (await connect("frank")).token;
+const frank = (to) => tool("send_message", { inboxId: `frank@${MAIN}`, to: [to], subject: "frank", text: "x" }, F);
+await frank("known@example.org");
+await act("held", { id: (await ui("waiting")).held.find((h) => h.agent === "frank")?.id, action: "always" });
+const beforeOn = (await frank("known@example.org")).status;
+await choose(MAIN, true);
+check("a domain that was off can be turned on", beforeOn === "sent" && (await frank("known@example.org")).status === "held", beforeOn);
+await choose(MAIN, false);
+check("and off again", (await frank("known@example.org")).status === "sent");
+for (const h of (await ui("waiting")).held.filter((h) => h.agent === "frank" || h.message.inbox_id === `support@${SUPPORT}`)) await act("held", { id: h.id, action: "block" });
+
 // The owner takes an agent off a domain, and removes one
 
 const E = (await connect("erin")).token;
@@ -594,7 +625,7 @@ async function backUp() {
   return until(() => log.match(/Backup finished: (\S+)/)?.[1]);
 }
 /** All the owner can see: inboxes, threads and agents. */
-const snapshot = async () => JSON.stringify([(await ui("overview")).mailboxes, await ui("threads"), (await ui("agents")).map(({ apps, connected, lastSeen, ...a }) => a)]);
+const snapshot = async () => JSON.stringify([(await ui("overview")).mailboxes, await approvals(), await ui("threads"), (await ui("agents")).map(({ apps, connected, lastSeen, ...a }) => a)]);
 const { uploadUrl: backupUpload } = await tool("create_upload_url", {}, A);
 const [saved] = (await (await fetch(backupUpload, { method: "POST", body: form })).json()).attachments;
 const sentFile = await tool("send_message", { inboxId: inboxA, to: [inboxA], subject: "keep me", text: "é".repeat(200_000), attachments: [saved] }, A);

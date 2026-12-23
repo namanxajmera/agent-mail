@@ -130,6 +130,8 @@ export class PostOffice extends DurableObject<Env> {
   notAllowed(agentId: string, addresses: string[]) { return guard.notAllowed(this.sql, agentId, addresses); }
   allow(agentId: string, addresses: string[]) { guard.allow(this.sql, agentId, addresses); }
   disallow(agentId: string, address: string) { guard.disallow(this.sql, agentId, address); }
+  approvalChoices() { return guard.approvalChoices(this.sql); }
+  chooseApproval(domain: string, isEverySend: boolean) { guard.chooseApproval(this.sql, domain, isEverySend); }
   hold(agentId: string, outgoing: object, recipients: string[]) { return guard.hold(this.sql, agentId, outgoing, recipients); }
   heldMessages() { return guard.heldMessages(this.sql); }
   moveHold(holdId: string, from: "held" | "sent", to: "held" | "sent" | "blocked") { return guard.moveHold(this.sql, holdId, from, to); }

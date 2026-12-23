@@ -1,5 +1,5 @@
 import { loadForSending } from "./attachments";
-import { bareAddress, domainOf, isLocalAddress, listed, normalizeAddress } from "./inbound";
+import { bareAddress, domainOf, approvesEverySend, isLocalAddress, normalizeAddress } from "./inbound";
 import { emailOwner } from "./notify";
 import { htmlToText } from "./extract";
 import { findSecrets } from "./secrets";
@@ -8,8 +8,8 @@ import type { Attachment, Env, Message } from "./types";
 // Prompt-injection guard: an agent can be tricked by an email into sending private data out. So mail to an
 // outside address the agent has never been allowed to reach is held until the owner approves it. Files are the
 // easiest way to carry data out, so mail with attachments to any outside address is always held.
-// Inboxes listed in APPROVE_EVERY_SEND have every outside email held, and the owner can only send it once or block it. That
-// goes for all outside email of an agent that has such an inbox, or it could send that inbox's mail out from another one.
+// On a domain where the owner approves every send, all outside email is held, and the owner can only send it once or block it.
+// The owner sets that in the UI, and APPROVE_EVERY_SEND is the default. It goes for all outside email of an agent that has such an inbox, or it could send that inbox's mail out from another one.
 // Mail that looks like it holds a secret is held too, also to an address the owner allowed.
 const DAILY_OUTSIDE_LIMIT = 50;
 const LIMIT_REACHED = `Daily limit of ${DAILY_OUTSIDE_LIMIT} emails to outside addresses reached. Try again tomorrow.`;
@@ -49,7 +49,8 @@ export async function send(env: Env, origin: string, agentId: string, draft: Out
     if ((await office.externalSendsToday(agentId)) >= DAILY_OUTSIDE_LIMIT) {
       throw new Error(LIMIT_REACHED);
     }
-    const every = [out.inbox_id, ...(await office.inboxesOf(agentId))].some((i) => listed(env.APPROVE_EVERY_SEND, i));
+    const [choices, inboxes] = await Promise.all([office.approvalChoices(), office.inboxesOf(agentId)]);
+    const every = [out.inbox_id, ...inboxes].some((i) => approvesEverySend(env, choices, i));
     // The owner must see all that goes out, so outside mail here is plain text the approval email can show in full.
     if (every && (out.html || (out.text ?? "").length > FULL_PREVIEW_CHARS)) {
       throw new Error(`Email to outside addresses must be plain text (no html) of at most ${FULL_PREVIEW_CHARS} characters.`);

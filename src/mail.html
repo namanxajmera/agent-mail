@@ -173,7 +173,7 @@ function el(tag, props = {}, ...children) {
 const ICONS = {
   mail: "M2 4.5h12v8H2zM2.3 5 8 9l5.7-4", clock: "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM8 5v3.2l2.2 1.3",
   agents: "M8 8a2.6 2.6 0 1 0 0-5.2A2.6 2.6 0 0 0 8 8zM3 13.5c.5-2.4 2.4-3.6 5-3.6s4.5 1.2 5 3.6", search: "M7 2.8a4.2 4.2 0 1 0 0 8.4A4.2 4.2 0 0 0 7 2.8zM10.2 10.2 13.3 13.3",
-  inbox: "M2.5 9 4.2 3.5h7.6L13.5 9v3.5h-11zM2.5 9h3.3l.9 1.5h2.6l.9-1.5h3.3", clip: "M12.8 7.3 7.9 12.2a3 3 0 0 1-4.3-4.3l5.2-5.1a2 2 0 0 1 2.9 2.8L6.6 10.7a1 1 0 0 1-1.4-1.4l4.5-4.5", menu: "M2.5 5h11M2.5 8h11M2.5 11h11", back: "M9.5 3.5 5 8l4.5 4.5", pencil: "M3 13l.6-2.8 7.2-7.2 2.2 2.2-7.2 7.2zM9.4 4.4l2.2 2.2",
+  inbox: "M2.5 9 4.2 3.5h7.6L13.5 9v3.5h-11zM2.5 9h3.3l.9 1.5h2.6l.9-1.5h3.3", clip: "M12.8 7.3 7.9 12.2a3 3 0 0 1-4.3-4.3l5.2-5.1a2 2 0 0 1 2.9 2.8L6.6 10.7a1 1 0 0 1-1.4-1.4l4.5-4.5", menu: "M2.5 5h11M2.5 8h11M2.5 11h11", back: "M9.5 3.5 5 8l4.5 4.5", sliders: "M2.5 5h5M11 5h2.5M9.2 3.2v3.6M2.5 11h2.5M8.5 11h5M6.8 9.2v3.6", pencil: "M3 13l.6-2.8 7.2-7.2 2.2 2.2-7.2 7.2zM9.4 4.4l2.2 2.2",
 };
 function icon(name) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -287,7 +287,7 @@ function mailHeader(route) {
     } }, label);
     return tab;
   });
-  head.replaceChildren(heading(route.view === "all" ? "All mail" : plain(route.arg)),
+  head.replaceChildren(heading(route.view === "all" ? "All mail" : plain(route.arg), route.view === "domain" && el("a", { href: link("inboxes", "", "@" + route.arg), title: "Approval settings", ariaLabel: "Approval settings for " + route.arg }, icon("sliders"))),
     el("label", { className: "search" }, icon("search"), search, el("kbd", {}, "/")), el("div", { className: "tabs" }, tabs));
 }
 
@@ -502,7 +502,8 @@ async function openThread({ open, thread }) {
 /** A button that calls the API, says what happened and redraws. */
 function action(label, className, path, payload, done, question) {
   const button = el("button", { className, onclick: async () => {
-    if (question && !confirm(question)) return;
+    const asks = typeof question === "function" ? question() : question;
+    if (asks && !confirm(asks)) return;
     const all = button.parentElement.querySelectorAll("button");
     all.forEach((b) => { b.disabled = true; });
     try { await api(path, typeof payload === "function" ? payload() : payload); say(done); } catch (err) { say(err.message); }
@@ -535,7 +536,7 @@ const views = {
     return { title: "Waiting for you", items, none: "Nothing is waiting for you.", open };
   },
   async inboxes(open) {
-    const [{ domains, mailboxes }, agents] = await Promise.all([api("overview"), api("agents")]);
+    const [{ domains, mailboxes, approvals }, agents] = await Promise.all([api("overview"), api("agents")]);
     const chooser = (current) => el("select", { id: "owner" }, agents.map((a) => el("option", { value: a.agentId, selected: a.name === current }, a.name)), el("option", { value: "", selected: !current }, "Only me"));
     const assign = (label, address, done) => action(label, "primary", "inbox", () => ({ action: "assign", address: address(), agent: $("#owner").value }), done);
     const field = (label, control, note) => el("div", { className: "field" }, el("label", { htmlFor: control.id }, label), control, note && el("small", {}, note));
@@ -546,7 +547,8 @@ const views = {
       return { id: m.address, who: plain(m.address), title: m.isOpen ? m.agent ?? "Only you" : "New mail: " + whenClosed[0].toLowerCase() + whenClosed.slice(1), meta: m.isOpen ? "" : "No inbox", group: domain, page: () => pageOf(plain(m.address), null,
         el("dl", {}, el("dt", {}, m.isOpen ? "Read by" : "Older mail"), el("dd", {}, m.agent ? m.agent + " and you" : "Only you"),
           el("dt", {}, "New mail"), el("dd", {}, (m.isOpen ? "Stored here" : whenClosed) + (m.forwardsTo ? ", with a copy to " + m.forwardsTo : "")),
-          m.agent && [el("dt", {}, "Sending"), el("dd", {}, isRest ? "Not possible from here" : m.approvesEverySend ? "You approve every email to an outside address" : "You approve the first email to each outside address, and every file")],
+          m.agent && [el("dt", {}, "Sending"), el("dd", {}, isRest ? "Not possible from here" : [m.strictInbox ? "You approve every email to an outside address" + (m.strictInbox !== m.address ? `, because ${m.agent} also has ${plain(m.strictInbox)}` : "") : "You approve the first email to each outside address, and every file", ". ",
+            el("a", { href: link("inboxes", "", "@" + (m.strictInbox ?? m.address).split("@")[1]) }, "Change")])],
           el("dt", {}, "Mail"), el("dd", {}, el("a", { href: link("inbox", m.address) }, "Open this mailbox"))),
         field("Who can use it", chooser(m.agent), "An agent also gets the mail already in it, so it can continue those conversations."),
         el("div", { className: "decide" }, assign("Save", () => m.address, "Saved"),
@@ -561,8 +563,22 @@ const views = {
         field("Who can use it", chooser(agents[0]?.name), "If this address already has mail, an agent gets that too."),
         el("div", { className: "decide" }, assign("Create inbox", () => (isRest.checked ? "*" : local.value) + "@" + domain.value, "Saved")));
     };
+    /** Whether every outside email from a domain waits. APPROVE_EVERY_SEND decides until the owner saves a choice here. */
+    const approval = (domain) => () => {
+      const { isEverySend, isChosen, named } = approvals[domain];
+      const every = el("input", { type: "checkbox", id: "every", checked: isEverySend });
+      return pageOf(domain, null,
+        el("p", { className: "check" }, el("label", {}, every, " I approve every email to an outside address")),
+        el("p", { className: "sub" }, "When this is off, only the first email to each new address waits, and any with files or a likely secret."),
+        el("p", { className: "sub" }, "When it is on, an agent with an inbox here also waits when it sends from another domain."),
+        el("p", { className: "sub" }, isChosen ? "You set this here. APPROVE_EVERY_SEND is not used for this domain."
+          : !isEverySend && !named.length ? "Off by default."
+          : (isEverySend ? "On because of APPROVE_EVERY_SEND in your deploy settings." : `APPROVE_EVERY_SEND in your deploy settings turns it on for ${named.join(", ")} only.`) + " Once you save here, your choice counts for every inbox on this domain instead."),
+        el("div", { className: "decide" }, action("Save", "primary", "approval", () => ({ domain, isEverySend: every.checked }), "Saved",
+          () => !every.checked && (isEverySend || named.length) && `Stop approving every email from ${isEverySend ? domain : named.join(", ")}? Agents can then email addresses you always allow without asking.`)));
+    };
     items.sort((a, b) => domains.indexOf(a.group) - domains.indexOf(b.group));
-    return { title: "Inboxes", items, none: "No inboxes yet.", open, create, extra: el("a", { href: link("inboxes", "", "new") }, "New inbox") };
+    return { title: "Inboxes", items, none: "No inboxes yet.", open, pages: { new: create, ...Object.fromEntries(domains.map((d) => ["@" + d, approval(d)])) }, extra: el("a", { href: link("inboxes", "", "new") }, "New inbox") };
   },
   async agents(open) {
     const perDomain = (a) => Object.entries(Object.groupBy(a.inboxes, (i) => i.split("@")[1]));
@@ -614,7 +630,7 @@ const views = {
       el("dl", {}, el("dt", {}, "Address"), el("dd", {}, location.origin + "/mcp")),
       el("p", { className: "text" }, "Add this address to your AI app as a remote MCP server. If the app is a website, such as claude.ai or Poke, also allow the connection here. An app on this computer, such as Claude Code, does not need that."),
       el("div", { className: "decide" }, action("Allow one connection", "primary", "connect", {}, "Allowed for 10 minutes. Now approve it on the sign-in page.")));
-    return { title: "Agents", items, none: "No agents yet.", open, create, extra: el("a", { href: link("agents", "", "new") }, "Connect an app") };
+    return { title: "Agents", items, none: "No agents yet.", open, pages: { new: create }, extra: el("a", { href: link("agents", "", "new") }, "Connect an app") };
   },
 };
 
@@ -626,11 +642,11 @@ async function show() {
   try {
     let page = null;
     if (views[route.view]) {
-      const { title, items, none, open, extra, create } = await views[route.view](route.open);
+      const { title, items, none, open, extra, pages = {} } = await views[route.view](route.open);
       if (mine !== turn) return;
       head.replaceChildren(heading(title, extra));
       rows.replaceChildren(...(items.length ? items.flatMap((i, n) => [i.group && i.group !== items[n - 1]?.group && el("div", { className: "day" }, i.group), row({ ...i, href: link(route.view, "", i.id) })].filter(Boolean)) : [empty(none)]));
-      page = open === "new" && create ? create() : items.find((i) => i.id === open)?.page() ?? null;
+      page = (pages[open] ?? items.find((i) => i.id === open)?.page)?.() ?? null;
       isSame || (rows.scrollTop = 0);
     } else {
       if (!isSame) {
