@@ -166,7 +166,7 @@ function describe() {
   const known = existing ? undefined : agents.find((a) => a.name === (isNew ? typed : $("agent").value));
   const lines = known ? known.inboxes : existing ? [existing] : typed ? [address()] : [];
   const intro = !lines.length ? "" : (known ? (isNew ? "This agent exists already. " : "") + "It can read and send all mail of:"
-    : existing ? "It gets this existing inbox. It can send from it and read its mail, except mail that came while only you had it:" : "It gets this new inbox and can read and send its mail:");
+    : existing ? "It gets this existing inbox. It can send from it and read all its mail, also the mail already in it:" : "It gets this new inbox and can read and send its mail:");
   $("result").replaceChildren(intro, ...lines.map((line) => Object.assign(document.createElement("b"), { textContent: line.replace(/^\\*@/, "any other address @ ") })));
 }
 document.querySelector("form").addEventListener("input", describe);

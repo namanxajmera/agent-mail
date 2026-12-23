@@ -241,6 +241,31 @@ check("the agent hears it was blocked", (await next(A, { subject: "Blocked" })).
 const sentMail = await ui(`threads?${new URLSearchParams({ inbox: inboxA, label: "sent", q: outside })}`);
 check("the owner sees what was sent, and only that", sentMail.map((m) => m.subject).join() === "two,one", sentMail);
 
+const asking = "<asking@example.org>";
+await deliver(inboxA, outside, "Question", "How much?", { id: asking });
+const asked = await next(A, { subject: "Question" });
+const replied = await tool("reply_to_message", { inboxId: inboxA, messageId: asked.messageId, text: "Ten.", cc: ["copy@example.org", outside.toUpperCase()], bcc: ["blind@example.org"] }, A);
+check("a new address copied on a reply is held", replied.status === "held" && replied.waitingFor?.join() === "copy@example.org,blind@example.org", replied);
+[held] = (await ui("waiting")).held;
+check("the owner sees who a reply copies, each address once", held?.message.to.length === 1 && held.message.cc.join() === "copy@example.org" && held.message.bcc.join() === "blind@example.org", held);
+await act("held", { id: held.id, action: "send" });
+await next(A, { subject: "Sent: Re: Question" });
+const chain = await tool("get_thread", { inboxId: inboxA, threadId: asked.threadId }, A);
+check("a reply that copies someone stays in the thread", chain.messageCount === 2 && chain.messages[1].cc?.join() === "copy@example.org"
+  && chain.messages[1].bcc?.join() === "blind@example.org" && chain.messages[1].inReplyTo === asking && chain.messages[1].references?.includes(asking), chain);
+
+
+const inside = await tool("send_message", { inboxId: inboxA, to: [inboxA], bcc: [inboxB], subject: "Blind", text: "x" }, A);
+const blind = await next(B, { subject: "Blind" });
+check("a blind copy does not say who got it", blind.messageId === inside.messageId && !JSON.stringify([blind, await tool("list_messages", { inboxId: inboxB }, B)]).includes('"bcc"'), blind);
+const opened = await ui(`thread?${new URLSearchParams({ inbox: inboxB, thread: blind.threadId })}`);
+check("the owner sees who got a blind copy, in either inbox", opened[0]?.bcc?.join() === inboxB, opened);
+await deliver(inboxA, outside, "Group", "All?", { extra: ["Cc: copy@example.org"] });
+await tool("reply_to_message", { inboxId: inboxA, messageId: (await next(A, { subject: "Group" })).messageId, text: "Yes.", replyAll: true }, A);
+[held] = (await ui("waiting")).held;
+check("a reply to all keeps who was in CC there", held?.message.to.length === 1 && held.message.cc.join() === "copy@example.org", held);
+await act("held", { id: held.id, action: "block" });
+
 // Inbound mail
 
 await deliver(`alice+tag@${MAIN}`, "shop@example.org", "Order", '<p>Order 123456.</p><p>Security code: K7Q-92X</p><a href="https://example.org/verify?a=1&amp;b=2">v</a>', { type: "text/html" });
@@ -326,7 +351,8 @@ check("a large batch is refused", (await batch(21, draft, D)).status === 400);
 check("a first inbox on a new domain waits", (await tool("create_inbox", { username: "hi", domain: SUPPORT }, A)).status === "pending");
 check("the same request cannot be made twice", (await tool("create_inbox", { username: "hi", domain: SUPPORT }, A)).error?.includes("already asked"));
 check("approval creates the inbox", (await decide(A)).subject === `Approved: create the inbox hi@${SUPPORT}`);
-check("the new inbox does not show the owner's older mail", (await tool("list_messages", { inboxId: `hi@${SUPPORT}` }, A)).count === 0);
+check("the approved inbox has the older mail, as read", (await tool("list_messages", { inboxId: `hi@${SUPPORT}`, subject: "For the owner" }, A)).count === 1
+  && (await tool("list_messages", { inboxId: `hi@${SUPPORT}`, subject: "For the owner", unreadOnly: true }, A)).count === 0);
 await send("other inbox", { to: ["carl@example.org"] });
 check("an agent with a strict inbox needs approval for all its outside mail", (await ui("waiting")).held.at(-1)?.newRecipients.length === 0);
 await act("held", { id: (await ui("waiting")).held.at(-1).id, action: "block" });
@@ -399,10 +425,46 @@ await deliver(mine, "x@example.org", "Before the agent", "x");
 check("a new address cannot be one that exists", (await connect(mine)).error?.includes("already in use"));
 const M = (await connect(mine, { isExisting: true })).token;
 await deliver(mine, "x@example.org", "For the agent", "x");
-check("a new agent takes over an inbox only the owner had, without its older mail", (await inboxIds(M)).join() === mine
-  && (await tool("list_messages", { inboxId: mine }, M)).messages.map((m) => m.subject).join() === "For the agent");
+const olderFirst = (await tool("list_messages", { inboxId: mine }, M)).messages;
+check("a new agent takes over an inbox only the owner had, with its older mail", (await inboxIds(M)).join() === mine
+  && olderFirst.map((m) => m.subject).join() === "For the agent,Before the agent", olderFirst);
+check("the older mail counts as read", olderFirst.map((m) => m.labels.includes("unread")).join() === "true,false"
+  && (await next(M)).subject === "For the agent");
+
+// A conversation goes on while the owner takes the address back, and after an agent has it again
+
+const refer = (id) => ({ extra: [`In-Reply-To: ${id}`, `References: ${id}`] });
+const talk1 = { id: "<talk1@example.org>" };
+await deliver(mine, outside, "Long talk", "one", talk1);
+await next(M, { subject: "Long talk" });
+await give(mine, "");
+await deliver(mine, outside, "Re: Long talk", "two", { id: "<talk2@example.org>", ...refer(talk1.id) });
+const ownerSees = async () => (await ui(`threads?${new URLSearchParams({ inbox: mine })}`)).filter((t) => /^(Re: )?Long talk$/.test(t.subject));
+let long = await ownerSees();
+check("the owner sees one conversation after taking the inbox back", long.length === 1 && long[0].count === 2, long);
+const whole = await ui(`thread?${new URLSearchParams({ inbox: long[0].inbox_id, thread: long[0].thread_id })}`);
+check("the owner opens all of it", whole.map((m) => m.text.trim()).join() === "one,two", whole);
+check("the agent cannot read it meanwhile", !!(await tool("list_messages", { inboxId: mine }, M)).error);
+await give(mine, "mine");
+const handed = await tool("get_message", { inboxId: mine, messageId: "<talk2@example.org>" }, M);
+check("the agent gets the mail from the time without it", handed.text?.trim() === "two", handed);
+await tool("reply_to_message", { inboxId: mine, messageId: handed.messageId, text: "three" }, M);
+await act("held", { id: (await ui("waiting")).held.find((h) => h.message.inbox_id === mine)?.id, action: "send" });
+long = await ownerSees();
+check("the agent's reply to older mail stays in the conversation", long.length === 1 && long[0].count === 3, long);
+
+const reopened = `reopened@${MAIN}`;
+await give(reopened, "");
+await deliver(reopened, outside, "Private so far", "x");
+await act("inbox", { action: "close", address: reopened });
+check("an agent cannot take an address with older mail by itself", (await tool("create_inbox", { username: "reopened" }, M)).status === "pending");
+const reopening = (await ui("waiting")).requests.find((r) => r.title.includes(reopened));
+await act("request", { id: reopening?.id, action: "approve" });
+check("the owner is told it has mail, and the agent then gets it", reopening?.detail.includes("already has mail")
+  && (await tool("list_messages", { inboxId: reopened }, M)).messages?.[0]?.subject === "Private so far", reopening);
+
 check("an inbox another agent has cannot be taken over", (await connect(mine, { isExisting: true })).error?.includes("already in use")
-  && (await inboxIds(M)).join() === mine);
+  && (await inboxIds(M))[0] === mine);
 await deliver(caughtOnly, "x@example.org", "Forwarded", "x");
 check("a new agent takes over an address that was only forwarded", (await inboxIds((await connect(caughtOnly, { isExisting: true })).token)).join() === caughtOnly);
 await give(`mine@${SUPPORT}`, "");

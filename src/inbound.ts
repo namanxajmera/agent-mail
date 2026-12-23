@@ -1,7 +1,7 @@
 import PostalMime, { type Address } from "postal-mime";
 import { storeInbound } from "./attachments";
 import type { Env, Message, NewMessage } from "./types";
-import { UNOWNED } from "./view-store";
+import { UNOWNED } from "./older-mail";
 
 // Durable Object SQLite rows cap at 2 MB. The text and the HTML are each cut here, at up to 3 bytes a character.
 const MAX_BODY_CHARS = 300_000;

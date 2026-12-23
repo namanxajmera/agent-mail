@@ -1,6 +1,6 @@
 import { MAX_FILES, MAX_TOTAL_BYTES, resolveAttachments } from "./attachments";
 import { getAttachment, uploadUrl } from "./files";
-import { domainOf, domains, isReserved, normalizeAddress, SENDER_NAME } from "./inbound";
+import { bareAddress, domainOf, domains, isReserved, normalizeAddress, SENDER_NAME } from "./inbound";
 import type { Agent } from "./oauth-store";
 import { askOwner, INBOX_LIMIT } from "./owner";
 import { send, type SendResult } from "./send";
@@ -56,7 +56,7 @@ export const tools: Tool[] = [
     description:
       "Create another inbox for yourself. Pass username to choose the address; omit it for a random one. Pass domain for " +
       "another domain this server serves (see auth_me). The first inbox on a domain new to you, a reserved address such as " +
-      `postmaster@, and any inbox past your ${INBOX_LIMIT}th wait for the owner's approval (status 'pending'); the decision ` +
+      `postmaster@, an address that already has mail, and any inbox past your ${INBOX_LIMIT}th wait for the owner's approval (status 'pending'); the decision ` +
       "arrives as an email from agent-mail.",
     inputSchema: {
       type: "object",
@@ -70,7 +70,7 @@ export const tools: Tool[] = [
       const target = String(domain ?? domainOf((await office(ctx).inboxesOf(agentId))[0] ?? `@${ctx.env.DOMAIN}`)).trim().toLowerCase();
       if (!domains(ctx.env).includes(target)) throw new Error(`This server does not serve ${target}. auth_me lists its domains.`);
       const inboxId = `${username(name ?? `${agentOf(ctx).name}-${crypto.randomUUID().slice(0, 6)}`)}@${target}`;
-      const needsOwner = isReserved(ctx.env, inboxId) || !(await office(ctx).hasDomain(agentId, target))
+      const needsOwner = isReserved(ctx.env, inboxId) || (await office(ctx).hasOlderMail(inboxId)) || !(await office(ctx).hasDomain(agentId, target))
         || (await office(ctx).inboxesOf(agentId)).length >= INBOX_LIMIT;
       if (needsOwner) {
         if (await office(ctx).hasInbox(inboxId)) throw new Error(`Inbox ${inboxId} already exists`);
@@ -151,7 +151,8 @@ export const tools: Tool[] = [
   {
     name: "send_message",
     description:
-      "Send an email from one of your inboxes. Addresses on this domain are delivered instantly. The first email to an outside " +
+      "Send a new email from one of your inboxes. To answer an email use reply_to_message, also when you want to copy someone: " +
+      "mail sent from here starts a new thread, whatever its subject. Addresses on this domain are delivered instantly. The first email to an outside " +
       "address, and any email to an outside address that has attachments or looks like it holds a secret, waits for the owner's approval (status 'held'); the " +
       "decision arrives in your inbox as an email from agent-mail.",
     inputSchema: {
@@ -172,23 +173,31 @@ export const tools: Tool[] = [
   },
   {
     name: "reply_to_message",
-    description: "Reply to a message in its thread. Set replyAll to include all original recipients.",
+    description: "Reply to a message in its thread. Set replyAll to include all original recipients, with those in CC still in CC. Use cc or bcc to copy anyone else, such as your human.",
     inputSchema: {
       type: "object",
       required: ["inboxId", "messageId"],
       properties: {
         inboxId: str("Your inbox"), messageId: str("ID of message to reply to"), text: str("Plain text body"), html: str("HTML body"),
-        replyAll: { type: "boolean", description: "Reply to all original recipients" }, attachments: attachmentsArg,
+        replyAll: { type: "boolean", description: "Reply to all original recipients" },
+        cc: strs("More people to copy"), bcc: strs("More people to blind copy"), attachments: attachmentsArg,
       },
     },
     async run(a, ctx) {
       const inboxId = await mine(ctx, a.inboxId);
       const original = await office(ctx).getMessage(inboxId, a.messageId);
       if (!original) throw new Error("Message not found");
-      const everyone = [original.from, ...original.to, ...original.cc].filter((x) => normalizeAddress(x) !== inboxId);
-      const to = a.replyAll ? everyone : original.labels.includes("sent") ? original.to : [original.from];
+      const others = (list: string[]) => list.filter((x) => normalizeAddress(x) !== inboxId);
+      const seen = new Set<string>();
+      /** Leaves out who is in an earlier field already. */
+      const once = (list: string[]) => list.filter((x) => {
+        const address = bareAddress(x).toLowerCase();
+        return !seen.has(address) && seen.add(address);
+      });
+      const to = once(a.replyAll ? others([original.from, ...original.to]) : original.labels.includes("sent") ? original.to : [original.from]);
+      const cc = once([...(a.replyAll ? others(original.cc) : []), ...(a.cc ?? [])]);
       return outcome(await send(ctx.env, ctx.origin, ctx.agent.agentId, {
-        inbox_id: inboxId, to: [...new Set(to)], text: a.text, html: a.html,
+        inbox_id: inboxId, to, cc, bcc: once(a.bcc ?? []), text: a.text, html: a.html,
         subject: /^re:/i.test(original.subject) ? original.subject : `Re: ${original.subject}`,
         in_reply_to: original.message_id, references: [...(original.references ?? []), original.message_id],
         attachments: await resolveAttachments(ctx.env, ctx.agent.agentId, a.attachments),

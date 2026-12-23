@@ -3,6 +3,7 @@ import * as backup from "./backup";
 import * as files from "./file-store";
 import * as guard from "./guard-store";
 import * as oauth from "./oauth-store";
+import * as older from "./older-mail";
 import * as passkey from "./passkey-store";
 import * as view from "./view-store";
 import { extractCodes, extractLinks, htmlToText, signInLinks, visible } from "./extract";
@@ -22,7 +23,7 @@ CREATE TABLE IF NOT EXISTS message (
   inbox_id TEXT NOT NULL, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, labels TEXT NOT NULL,
   timestamp TEXT NOT NULL, from_addr TEXT NOT NULL, to_addrs TEXT NOT NULL, cc_addrs TEXT NOT NULL,
   subject TEXT NOT NULL, text TEXT NOT NULL, html TEXT NOT NULL, in_reply_to TEXT, refs TEXT NOT NULL,
-  attachments TEXT NOT NULL, sender_auth TEXT, delivered_at TEXT, PRIMARY KEY (inbox_id, message_id));
+  attachments TEXT NOT NULL, sender_auth TEXT, delivered_at TEXT, bcc_addrs TEXT, PRIMARY KEY (inbox_id, message_id));
 CREATE INDEX IF NOT EXISTS message_time ON message (inbox_id, timestamp);
 CREATE INDEX IF NOT EXISTS message_thread ON message (inbox_id, thread_id);
 CREATE TABLE IF NOT EXISTS webhook (
@@ -51,6 +52,9 @@ export class PostOffice extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql.exec(SCHEMA + oauth.OAUTH_SCHEMA + guard.GUARD_SCHEMA + files.FILE_SCHEMA + passkey.PASSKEY_SCHEMA);
+    if (!this.sql.exec("SELECT * FROM message LIMIT 0").columnNames.includes("bcc_addrs")) this.sql.exec("ALTER TABLE message ADD COLUMN bcc_addrs TEXT");
+    // Inboxes given to an agent before agents also got the older mail.
+    ctx.storage.transactionSync(() => older.handOver(this.sql));
     ctx.blockConcurrencyWhile(() => this.planRestore());
   }
 
@@ -77,6 +81,7 @@ export class PostOffice extends DurableObject<Env> {
     let [subject, text] = ["", ""];
     try {
       const { messages, before } = await backup.restore(this.env, this.ctx.storage, folder);
+      this.ctx.storage.transactionSync(() => older.handOver(this.sql));
       subject = "Your mail was restored";
       text = `The backup ${folder} is back, with ${messages} messages. Agents have to connect again.\n\n` +
         `The mail from just before the restore is in the backup ${before}.\n\nNow delete the secret RESTORE_FROM.`;
@@ -94,7 +99,13 @@ export class PostOffice extends DurableObject<Env> {
 
   registerClient(name: string, uris: string[]) { return oauth.registerClient(this.sql, name, uris); }
   getClient(clientId: string) { return oauth.getClient(this.sql, clientId); }
-  approveSignIn(s: oauth.SignIn) { return this.ctx.storage.transactionSync(() => oauth.approveSignIn(this.sql, s)); }
+  approveSignIn(s: oauth.SignIn) {
+    return this.ctx.storage.transactionSync(() => {
+      const result = oauth.approveSignIn(this.sql, s);
+      older.handOver(this.sql);
+      return result;
+    });
+  }
   openConnectWindow() { oauth.openConnectWindow(this.sql); }
   redeemCode(codeHash: string) { return oauth.redeemCode(this.sql, codeHash); }
   storeTokens(agentId: string, clientId: string, access: string, refresh: string) { return oauth.storeTokens(this.sql, agentId, clientId, access, refresh); }
@@ -134,10 +145,12 @@ export class PostOffice extends DurableObject<Env> {
   createSession(hash: string, ttlMs: number) { passkey.createSession(this.sql, hash, ttlMs); }
   validSession(hash: string) { return passkey.validSession(this.sql, hash); }
   endSession(hash: string) { passkey.endSession(this.sql, hash); }
+  hasOlderMail(address: string) { return older.hasOlderMail(this.sql, address); }
   mailboxes() { return view.mailboxes(this.sql); }
   findThreads(q: view.Query) { return view.findThreads(this.sql, q).map((r) => ({ ...toMessage(r, false), count: Number(r.count), has_files: r.attachments !== "[]" })); }
   /** A thread as the owner sees it: with HTML, and without marking anything read for the agent. */
-  viewThread(inboxId: string, threadId: string) { return view.threadRows(this.sql, inboxId, threadId).map((r) => ({ ...toMessage(r, true), html: String(r.html) })); }
+  viewThread(inboxId: string, threadId: string) { return view.threadRows(this.sql, inboxId, threadId).map((r) => (
+    { ...toMessage({ ...r, bcc_addrs: r.sent_bcc }, true), html: String(r.html) })); }
 
   // Files
 
@@ -175,6 +188,7 @@ export class PostOffice extends DurableObject<Env> {
       guard.grantDomain(this.sql, agentId, inboxId.split("@")[1]);
       if (this.hasInbox(inboxId)) return false;
       this.createInbox(inboxId, displayName, undefined, agentId);
+      older.handOver(this.sql);
       return true;
     });
   }
@@ -196,8 +210,8 @@ export class PostOffice extends DurableObject<Env> {
   }
 
   /**
-   * Gives an inbox and the mail in it to an agent, or to the owner alone when agentId is null. Opens it if needed: older
-   * mail to that address stays with the owner. Returns the agent that lost it.
+   * Gives an inbox and all mail to that address to an agent, or to the owner alone when agentId is null. Opens it if
+   * needed. Returns the agent that lost it.
    */
   assignInbox(inboxId: string, agentId: string | null): string | null {
     return this.ctx.storage.transactionSync(() => {
@@ -205,6 +219,7 @@ export class PostOffice extends DurableObject<Env> {
       const before = this.inboxOwner(inboxId);
       if (!this.hasInbox(inboxId)) this.createInbox(inboxId);
       this.sql.exec("UPDATE inbox SET owner = ? WHERE inbox_id = ?", agentId, inboxId);
+      older.handOver(this.sql);
       if (!before || before === agentId) return null;
       guard.cutAccess(this.sql, before, inboxId);
       return before;
@@ -228,12 +243,12 @@ export class PostOffice extends DurableObject<Env> {
     });
   }
 
-  /** Closes an inbox. The owner keeps its mail, out of reach of any agent that gets the address later. Returns the agent that lost it. */
+  /** Closes an inbox. The owner keeps its mail, out of reach of agents until the owner gives one the address. Returns the agent that lost it. */
   closeInbox(inboxId: string): string | null {
     return this.ctx.storage.transactionSync(() => {
       const before = this.inboxOwner(inboxId);
       this.sql.exec("DELETE FROM inbox WHERE inbox_id = ?", inboxId);
-      this.sql.exec("UPDATE OR REPLACE message SET inbox_id = ? WHERE inbox_id = ?", view.UNOWNED + inboxId, inboxId);
+      this.sql.exec("UPDATE OR REPLACE message SET inbox_id = ? WHERE inbox_id = ?", older.UNOWNED + inboxId, inboxId);
       if (before) guard.cutAccess(this.sql, before, inboxId);
       return before;
     });
@@ -252,7 +267,7 @@ export class PostOffice extends DurableObject<Env> {
   /** Stores a message, threads it onto the message it replies to, then wakes waiters and fires webhooks. */
   receive(m: NewMessage): Message {
     // While no agent has the inbox, its mail is for the owner alone.
-    if (!this.inboxOwner(m.inbox_id)) return this.store({ ...m, inbox_id: view.UNOWNED + m.inbox_id });
+    if (!this.inboxOwner(m.inbox_id)) return this.store({ ...m, inbox_id: older.UNOWNED + m.inbox_id });
     const stored = this.store(m);
     if (m.labels.includes("received")) this.notify(stored);
     return stored;
@@ -336,20 +351,21 @@ export class PostOffice extends DurableObject<Env> {
     const row = this.sql
       .exec(
         `INSERT INTO message (inbox_id, message_id, thread_id, labels, timestamp, from_addr, to_addrs, cc_addrs, subject,
-           text, html, in_reply_to, refs, attachments, sender_auth) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           text, html, in_reply_to, refs, attachments, sender_auth, bcc_addrs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (inbox_id, message_id) DO UPDATE SET labels = labels RETURNING *`,
         m.inbox_id, m.message_id, threadId, JSON.stringify(m.labels), m.timestamp ?? new Date().toISOString(),
         m.from, JSON.stringify(m.to), JSON.stringify(m.cc), m.subject, m.text || htmlToText(m.html), m.html, m.in_reply_to ?? null,
-        JSON.stringify(m.references ?? []), JSON.stringify(m.attachments ?? []), m.sender_auth ?? "internal",
+        JSON.stringify(m.references ?? []), JSON.stringify(m.attachments ?? []), m.sender_auth ?? "internal", m.bcc?.length ? JSON.stringify(m.bcc) : null,
       )
       .one();
     return toMessage(row, true);
   }
 
+  /** The thread one of these messages is in. It may be in the mail only the owner can read, so the owner sees one conversation. */
   private threadOf(inboxId: string, ids: (string | undefined)[]): string | null {
     for (const id of ids) {
       if (!id) continue;
-      const row = this.sql.exec("SELECT thread_id FROM message WHERE inbox_id = ? AND message_id = ?", inboxId, id).toArray()[0];
+      const row = this.sql.exec("SELECT thread_id FROM message WHERE inbox_id IN (?, ?) AND message_id = ?", ...older.bothParts(inboxId), id).toArray()[0];
       if (row) return String(row.thread_id);
     }
     return null;
@@ -437,6 +453,7 @@ function toMessage(r: Row, full: boolean): Message {
     from: visible(String(r.from_addr)),
     to: JSON.parse(String(r.to_addrs)),
     cc: JSON.parse(String(r.cc_addrs)),
+    bcc: r.bcc_addrs ? JSON.parse(String(r.bcc_addrs)) : undefined,
     subject: visible(String(r.subject)),
     preview: text.replace(/\s+/g, " ").trim().slice(0, 200),
     // true: sent by an agent here, or the sender's domain passed DMARC. false: the sender address may be forged.

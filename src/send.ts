@@ -89,7 +89,7 @@ export async function deliver(env: Env, agentId: string, draft: Outgoing, dailyL
     message_id: messageId, from: out.inbox_id, to: out.to, cc: out.cc ?? [], subject: out.subject,
     text: out.text ?? "", html: out.html ?? "", in_reply_to: out.in_reply_to, references: out.references, attachments: out.attachments ?? [],
   };
-  const sent = await office.receive({ ...base, inbox_id: out.inbox_id, labels: ["sent"] });
+  const sent = await office.receive({ ...base, bcc: out.bcc, inbox_id: out.inbox_id, labels: ["sent"] });
   for (const address of local) await office.receive({ ...base, inbox_id: address, labels: ["received", "unread"] });
   return sent;
 }
@@ -137,7 +137,7 @@ async function hold(env: Env, origin: string, agentId: string, out: Outgoing, wh
     : fresh.length ? `Allow ${out.inbox_id} to email ${fresh.join(", ")}?` : out.warnings?.length ? `Allow ${out.inbox_id} to send something private?` : `Allow ${out.inbox_id} to send files?`;
   await emailOwner(env, origin, subject,
     `${out.inbox_id} wants to ${reasons.join(" and ")}.\n\n` +
-      `To: ${[...out.to, ...(out.cc ?? []), ...(out.bcc ?? [])].join(", ")}\nSubject: ${oneLine(out.subject)}\n` +
+      `To: ${out.to.join(", ")}\n${out.cc?.length ? `Cc: ${out.cc.join(", ")}\n` : ""}${out.bcc?.length ? `Bcc: ${out.bcc.join(", ")}\n` : ""}Subject: ${oneLine(out.subject)}\n` +
       (files.length ? `Attachments: ${oneLine(files.map(describeFile).join(", "))}\n` : "") + `\n${body}\n\n` +
       (original ? `--- In reply to ${original.from}, ${original.timestamp} ---\nSubject: ${oneLine(original.subject)}\n\n${quote(original.text ?? "")}\n\n` : "") +
       `${every ? "Send once or block" : "Send, always allow, or block"}: ${origin}/#waiting\n\n` +
