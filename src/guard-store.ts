@@ -1,6 +1,6 @@
 // Storage for the owner's safety controls: which outside addresses each agent may email, messages held
 // for the owner's approval, a daily outside-send counter, which domains each agent may create inboxes on, and
-// actions that wait for the owner (OwnerAction). The approval_hash columns are left from emailed approval links:
+// actions that wait for the owner (OwnerAction), and the domains where the owner chose whether every outside email waits. The approval_hash columns are left from emailed approval links:
 // they repeat the row's ID.
 
 import { appsByAgent } from "./oauth-store";
@@ -15,7 +15,8 @@ CREATE INDEX IF NOT EXISTS send_log_by_agent ON send_log (agent_id, sent_at);
 CREATE TABLE IF NOT EXISTS domain_access (agent_id TEXT NOT NULL, domain TEXT NOT NULL, created_at TEXT NOT NULL,
   PRIMARY KEY (agent_id, domain));
 CREATE TABLE IF NOT EXISTS owner_request (request_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL, action TEXT NOT NULL,
-  approval_hash TEXT NOT NULL UNIQUE, status TEXT NOT NULL, expires_at TEXT NOT NULL);`;
+  approval_hash TEXT NOT NULL UNIQUE, status TEXT NOT NULL, expires_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS domain_approval (domain TEXT PRIMARY KEY, every_send INTEGER NOT NULL, changed_at TEXT NOT NULL);`;
 
 const HOLD_TTL_MS = 7 * 24 * 3600 * 1000;
 const DAY_MS = 24 * 3600 * 1000;
@@ -37,6 +38,15 @@ export function allow(sql: SqlStorage, agentId: string, addresses: string[]): vo
 /** The agent's next email to this address waits for the owner again. */
 export function disallow(sql: SqlStorage, agentId: string, address: string): void {
   sql.exec("DELETE FROM allowed_recipient WHERE agent_id = ? AND address = ?", agentId, address);
+}
+
+/** The owner's choice per domain: true when every outside email waits. A domain the owner never set is not in here. */
+export function approvalChoices(sql: SqlStorage): Record<string, boolean> {
+  return Object.fromEntries(sql.exec("SELECT domain, every_send FROM domain_approval").toArray().map((r) => [String(r.domain), !!r.every_send]));
+}
+
+export function chooseApproval(sql: SqlStorage, domain: string, isEverySend: boolean): void {
+  sql.exec("INSERT OR REPLACE INTO domain_approval (domain, every_send, changed_at) VALUES (?, ?, ?)", domain, isEverySend ? 1 : 0, now());
 }
 
 export function hold(sql: SqlStorage, agentId: string, outgoing: object, newRecipients: string[]): string {

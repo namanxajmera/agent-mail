@@ -40,13 +40,15 @@ Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client 
 
 **Inboxes** shows every address by domain and which agent uses it. There you add an inbox, give it to another agent, keep it to yourself, or close it. An agent gets the mail already in an inbox too, so it can continue those conversations. An agent can also get every other address on a domain.
 
+**Approvals per domain:** open a domain in the sidebar and press the sliders icon next to its name. There you choose whether you approve every outside email from that domain, or only the first one to each new address.
+
 ## Safety
 
 - The first email from an agent to a new outside address waits for you. So does every email to an outside address that has files, or that looks like it holds a password, a key, a code or a sign-in link.
 - Deleting an inbox, adding a webhook, a first inbox on a new domain, a reserved address, an address that already has mail and any inbox past an agent's 20th also wait for you.
 - An agent reads only its own inboxes. It can send 50 outside emails a day and 20 an hour in one thread.
-- An agent with an inbox in `APPROVE_EVERY_SEND` needs approval for every outside email, from any of its inboxes.
-- An agent can still be tricked into rewording a secret for an address you always allow. Only `APPROVE_EVERY_SEND` stops that.
+- You can choose to approve every outside email from a domain. That covers all outside email of an agent with an inbox there, from any of its inboxes. Only you can change it, not an agent.
+- An agent can still be tricked into rewording a secret for an address you always allow. Only approving every email stops that.
 - Senders that fail DMARC are flagged as not verified.
 
 You get an email at `OWNER_EMAIL` when something waits. Use an address no agent can read.
@@ -84,7 +86,7 @@ Environment variables for `npm run deploy`. Lists are comma-separated addresses,
 | --- | --- |
 | `APP_HOST` | Address of the UI and MCP server. Default `mail.` plus `DOMAIN`. |
 | `EXTRA_DOMAINS` | More domains to serve. |
-| `APPROVE_EVERY_SEND` | Inboxes whose agent has every outside email wait for you. |
+| `APPROVE_EVERY_SEND` | Inboxes whose agent has every outside email wait for you. This is only the default: once you save a choice for a domain in the UI, that choice wins for all its inboxes, and this list no longer counts there. |
 | `RESERVED_ADDRESSES` | Addresses an agent gets only with your approval. |
 | `FORWARD_INBOUND` | Inboxes whose mail is also forwarded to `FORWARD_INBOUND_TO`. |
 | `FORWARD_UNKNOWN` | Addresses whose mail, when no agent owns them, is forwarded to `FORWARD_INBOUND_TO` and shown in the UI. Other unowned mail bounces. |

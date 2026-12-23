@@ -1,6 +1,6 @@
 import { download } from "./files";
-import { domains, listed } from "./inbound";
-import { assignInbox, closeInbox, decideHeld, decideRequest, leaveDomain, renameAgent, waiting } from "./owner";
+import { approvesEverySend, domains, listed } from "./inbound";
+import { assignInbox, chooseApproval, closeInbox, decideHeld, decideRequest, leaveDomain, renameAgent, waiting } from "./owner";
 import { bodyOf, hasSession, json, logout } from "./passkey";
 import type { Outgoing } from "./send";
 import type { Env } from "./types";
@@ -14,13 +14,19 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   const office = env.POST_OFFICE.getByName("mail");
   switch (`${request.method} ${pathname}`) {
     case "GET /api/overview": {
-      const [mailboxes, held, requests] = await Promise.all([office.mailboxes(), office.heldMessages(), office.ownerRequests()]);
+      const [mailboxes, held, requests, choices] = await Promise.all([office.mailboxes(), office.heldMessages(), office.ownerRequests(), office.approvalChoices()]);
       // An agent with one such inbox needs approval for all its outside email. See send.ts.
-      const strict = new Set(mailboxes.filter((m) => m.agent && listed(env.APPROVE_EVERY_SEND, m.address)).map((m) => m.agent));
+      const isStrict = (address: string) => approvesEverySend(env, choices, address);
+      const strictInboxOf = (agent: string | null) => (agent && mailboxes.find((m) => m.agent === agent && isStrict(m.address))?.address) || null;
       return json({
+        // named: single addresses in APPROVE_EVERY_SEND. They count until the owner chooses for the domain.
+        approvals: Object.fromEntries(domains(env).map((d) => [d, { isEverySend: isStrict(`*@${d}`), isChosen: d in choices,
+          named: d in choices ? [] : (env.APPROVE_EVERY_SEND ?? "").split(",").map((a) => a.trim().toLowerCase()).filter((a) => a.endsWith(`@${d}`) && !a.startsWith("*")) }])),
         domains: domains(env), waiting: held.length + requests.length,
         mailboxes: mailboxes.map((m) => ({
-          ...m, isKeptWhenClosed: listed(env.FORWARD_UNKNOWN, m.address), approvesEverySend: listed(env.APPROVE_EVERY_SEND, m.address) || strict.has(m.agent),
+          ...m, isKeptWhenClosed: listed(env.FORWARD_UNKNOWN, m.address), 
+          // The inbox because of which the owner approves every send from this one: itself, or another of its agent's.
+          strictInbox: isStrict(m.address) ? m.address : strictInboxOf(m.agent),
           forwardsTo: listed(m.agent && !m.address.startsWith("*") ? env.FORWARD_INBOUND : env.FORWARD_UNKNOWN, m.address) ? env.FORWARD_INBOUND_TO : null,
         })),
       });
@@ -43,14 +49,18 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     }
     case "GET /api/waiting":
       return json(await waiting(env));
-    case "GET /api/agents":
-      return json((await office.agentOverview()).map((a) => ({ ...a, approvesEverySend: a.inboxes.some((i) => listed(env.APPROVE_EVERY_SEND, i)) })));
+    case "GET /api/agents": {
+      const [agents, choices] = await Promise.all([office.agentOverview(), office.approvalChoices()]);
+      return json(agents.map((a) => ({ ...a, approvesEverySend: a.inboxes.some((i) => approvesEverySend(env, choices, i)) })));
+    }
     case "POST /api/held":
       return act(request, (b) => decideHeld(env, String(b.id), String(b.action)));
     case "POST /api/request":
       return act(request, (b) => decideRequest(env, String(b.id), b.action === "approve"));
     case "POST /api/inbox":
       return act(request, (b) => b.action === "close" ? closeInbox(env, String(b.address)) : assignInbox(env, String(b.address), String(b.agent ?? "")));
+    case "POST /api/approval":
+      return act(request, (b) => chooseApproval(env, String(b.domain), b.isEverySend));
     case "POST /api/connect":
       return act(request, () => office.openConnectWindow());
     case "POST /api/disallow":

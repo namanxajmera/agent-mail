@@ -121,6 +121,14 @@ export function listed(list: string | undefined, address: string): boolean {
   return entries.includes(normalizeAddress(address)) || entries.includes(`*@${domainOf(address)}`);
 }
 
+/**
+ * True when every outside email from this inbox waits for the owner. The owner's choice for the domain in the UI wins.
+ * APPROVE_EVERY_SEND counts only on a domain where the owner has not chosen yet.
+ */
+export function approvesEverySend(env: Env, choices: Record<string, boolean>, address: string): boolean {
+  return choices[domainOf(address)] ?? listed(env.APPROVE_EVERY_SEND, address);
+}
+
 /** agent-mail's own notices come from this name. No agent may own it, or it could fake them. */
 export const SENDER_NAME = "agent-mail";
 

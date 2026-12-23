@@ -13,7 +13,7 @@ Use **Report a vulnerability** on this repository's Security tab. Do not open a 
 
 ## What it does not protect against
 
-- **A tricked agent.** Email can contain instructions written to fool an agent. It can still reword private text and send it to an address the owner always allows. `APPROVE_EVERY_SEND` stops that.
+- **A tricked agent.** Email can contain instructions written to fool an agent. It can still reword private text and send it to an address the owner always allows. Approving every outside email from a domain stops that. Only the owner's session can change that setting.
 - **A leaked `SETUP_CODE`.** Delete the secret after setup.
 - **Your Cloudflare account.** Anyone with access to it can read the mail. Mail is not encrypted end to end. The backups hold readable mail and webhook secrets too.
 - **App names.** A connected app chooses its own name. The site it signs in through is better evidence.
