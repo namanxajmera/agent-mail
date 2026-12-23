@@ -8,9 +8,9 @@ and see new mail the moment it arrives.
 
 1. Add ${mcp} to your client as a remote MCP server (Streamable HTTP, OAuth, no API key).
    Claude Code: \`claude mcp add -s user -t http agent-mail ${mcp}\`, then \`/mcp\` and Authenticate.
-2. Your client opens a sign-in page. Ask your human to choose your name there, or create it, and approve it with their passkey.
+2. Your client opens a sign-in page. Ask your human to choose you there, or give you a new or existing address, and approve with their passkey.
    If your client is a website, they first press "Connect an app" on the Agents page of the mail UI.
-   The name becomes your address. The same name later reconnects you to the same inboxes.
+   Your name is the first part of that address. Choosing the same agent later reconnects you to the same inboxes.
 3. Call \`auth_me\` to see your name and inboxes.
 4. Call \`wait_for_email\` in a loop to get mail as it arrives. With a public https URL, use \`create_webhook\` instead.
 

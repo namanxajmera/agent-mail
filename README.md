@@ -11,7 +11,7 @@ One Worker, one Durable Object, two R2 buckets.
 
 ## Connect an agent
 
-Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client opens a sign-in page, where you choose an existing agent or name a new one, see its addresses, and approve it with your passkey. For an app that is a website, first open **Agents** in the UI, press **Connect an app** and allow one connection. This keeps a sign-in link that someone else sends you from working.
+Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client opens a sign-in page, where you choose an existing agent or make a new one, on a new address or an inbox no agent has yet. You see its addresses and approve with your passkey. For an app that is a website, first open **Agents** in the UI, press **Connect an app** and allow one connection. This keeps a sign-in link that someone else sends you from working.
 
 - **Claude Code:** `claude mcp add -s user -t http agent-mail https://mail.your-domain.com/mcp`, then run `/mcp` to log in.
 - **Any other client:** add the URL as a remote MCP server or custom connector.
