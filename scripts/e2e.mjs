@@ -459,6 +459,24 @@ await act("disconnect-app", { id: daveId, clientId: added.clientId });
 check("signing one app out leaves the others signed in", (await rpc("ping", {}, D2)).status === 401 && !(await rpc("ping", {}, D)).status
   && (await dave()).apps.map((a) => a.clientId).join() === first.clientId);
 
+// The owner renames an agent
+
+const [beforeRename, sameAsBefore] = [await dave(), ({ name, lastSeen, ...a }) => JSON.stringify(a)];
+const rename = (name, id = daveId) => act("rename", { id, name });
+const renamed = await rename(" Sales ");
+const sales = (await ui("agents")).find((a) => a.agentId === daveId);
+check("a renamed agent keeps its inboxes, apps and allowed addresses", renamed.status === 200 && sales.name === "sales" && sameAsBefore(sales) === sameAsBefore({ ...beforeRename, lastSent: sales.lastSent }), { renamed, sales });
+const me = await tool("auth_me", {}, D);
+check("its app stays signed in and sees the new name", me.name === "sales" && me.inboxIds.join() === `dave@${MAIN}`, me);
+await tool("send_message", { inboxId: mine, to: [outside], subject: "waits", text: "x" }, M);
+await rename("post", (await ui("agents")).find((a) => a.name === "mine").agentId);
+const asPost = (await ui("waiting")).held.find((h) => h.message.subject === "waits");
+check("its waiting email shows the new name", asPost?.agent === "post", asPost);
+await act("held", { id: asPost?.id, action: "block" });
+const badNames = [await rename("alice"), await rename("agent-mail"), await rename("two words"), await rename(""), await rename("ghost", "no-such-id")];
+check("a name that is taken, reserved or broken is refused", badNames.every((r) => r.status === 409) && (await tool("auth_me", {}, D)).name === "sales", badNames.map((r) => r.body));
+check("the new name reconnects to the same inbox", (await inboxIds((await connect("sales")).token)).join() === `dave@${MAIN}`);
+
 // Backup. The restore is tested at the end.
 
 async function backUp() {

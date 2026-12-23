@@ -109,6 +109,7 @@ export class PostOffice extends DurableObject<Env> {
   reserveExternalSend(agentId: string, limit: number | null) { return guard.reserveExternalSend(this.sql, agentId, limit); }
   releaseExternalSend(id: number) { guard.releaseExternalSend(this.sql, id); }
   externalSendsToday(agentId: string) { return guard.externalSendsToday(this.sql, agentId); }
+  renameAgent(agentId: string, name: string) { return oauth.renameAgent(this.sql, agentId, name); }
   agentOverview() { return guard.agentOverview(this.sql); }
   disconnectApp(agentId: string, clientId: string) { oauth.disconnectApp(this.sql, agentId, clientId); }
   disconnectAgent(agentId: string) { guard.disconnectAgent(this.sql, agentId); }

@@ -2,6 +2,7 @@ import { domainOf, domains, isReserved, normalizeAddress, SENDER_NAME } from "./
 import { htmlToText } from "./extract";
 import { notifyAgent, emailOwner } from "./notify";
 import type { OwnerAction } from "./guard-store";
+import { NAME } from "./oauth";
 import type { Agent } from "./oauth-store";
 import { deliver, type Outgoing } from "./send";
 import type { Env } from "./types";
@@ -71,6 +72,13 @@ export async function assignInbox(env: Env, address: string, agentId: string): P
       : "The owner gave you this inbox. You can read its mail and send from it.");
   }
   if (before) await tellLost(env, before, inboxId);
+}
+
+/** Renames an agent. Its addresses stay the same. */
+export async function renameAgent(env: Env, agentId: string, newName: string): Promise<void> {
+  const name = newName.trim().toLowerCase();
+  if (!NAME.test(name) || name === SENDER_NAME) throw new Error("Use lowercase letters, digits, '.', '_' and '-' in the name.");
+  if (!(await env.POST_OFFICE.getByName("mail").renameAgent(agentId, name))) throw new Error(`Another agent is already named ${name}.`);
 }
 
 /** Takes an agent off a domain. The owner keeps its inboxes there, with their mail. */

@@ -7,7 +7,8 @@ import type { Env } from "./types";
 // OAuth 2.1 for MCP clients: discovery metadata, dynamic client registration, PKCE (S256), refresh-token rotation.
 // Sign-in: the MCP client opens /authorize. The owner names the agent there and approves with a passkey.
 
-const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** An agent's name. */
+export const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, content-type, mcp-protocol-version" };
 
 export async function handleOAuth(request: Request, env: Env): Promise<Response | null> {
