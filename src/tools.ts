@@ -152,7 +152,7 @@ export const tools: Tool[] = [
     name: "send_message",
     description:
       "Send a new email from one of your inboxes. To answer an email use reply_to_message, also when you want to copy someone: " +
-      "mail sent from here starts a new thread, whatever its subject. Addresses on this domain are delivered instantly. The first email to an outside " +
+      "mail sent from here has no link to an earlier email, so the recipient may see it as a separate one. Addresses on this domain are delivered instantly. The first email to an outside " +
       "address, and any email to an outside address that has attachments or looks like it holds a secret, waits for the owner's approval (status 'held'); the " +
       "decision arrives in your inbox as an email from agent-mail.",
     inputSchema: {

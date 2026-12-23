@@ -302,6 +302,27 @@ const kept = await tool("get_attachment", { inboxId: inboxA, messageId: same.mes
 check("a second email with the same ID cannot replace a file", kept.text?.trim() === "first", kept);
 check("mail to an unknown address bounces", !(await deliver(`nobody@${MAIN}`, outside, "x", "x")).ok);
 
+// Replies that do not name the email they answer
+
+const threadIdOf = async (text) => (await tool("list_messages", { inboxId: inboxA, limit: 100 }, A)).messages.find((m) => m.preview === text)?.threadId;
+const plainMail = async (from, subject, text, extra) => { await deliver(inboxA, from, subject, text, extra); return threadIdOf(text); };
+const quote1 = await plainMail(outside, "Quote", "Quote, first");
+await tool("send_message", { inboxId: inboxA, to: [outside], subject: "Re: Quote", text: "Quote, sent as new" }, A);
+check("a new email with Re: joins the conversation with that person", !!quote1 && (await threadIdOf("Quote, sent as new")) === quote1);
+check("so does their answer without a link to it", (await plainMail(outside, "RE: Re: Quote", "Quote, answer")) === quote1);
+check("a link to an unknown email does not stop that", (await plainMail(outside, "Re: Quote", "Quote, unknown link", { extra: ["In-Reply-To: <gone@example.org>"] })) === quote1);
+const apart = {
+  "the same subject without Re:": await plainMail(outside, "Quote", "Quote, second"),
+  "another person": await plainMail("other@example.org", "Re: Quote", "Quote, other person"),
+  "a forged sender": await plainMail(outside, "Re: Quote", "Quote, forged", { dmarc: "fail" }),
+  "another subject that ends the same": await plainMail(outside, "Re: New Quote", "Quote, other subject"),
+};
+for (const [what, id] of Object.entries(apart)) check(`${what} stays apart`, !!id && id !== quote1, id);
+await tool("send_message", { inboxId: inboxA, to: ["other@example.org"], cc: [outside], subject: "Re: Quote", text: "Quote, copy" }, A);
+[held] = (await ui("waiting")).held;
+await act("held", { id: held.id, action: "send" });
+check("someone in CC does not pull an email to another person in", (await threadIdOf("Quote, copy")) === apart["another person"]);
+
 // Unowned addresses on a domain that also gets ordinary mail
 
 const stray = await deliver(`hi@${SUPPORT}`, "friend@example.org", "For the owner", "private note");
