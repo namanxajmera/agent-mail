@@ -4,6 +4,7 @@ import * as files from "./file-store";
 import * as guard from "./guard-store";
 import * as oauth from "./oauth-store";
 import * as older from "./older-mail";
+import * as notices from "./notices";
 import * as passkey from "./passkey-store";
 import * as threads from "./threads";
 import * as view from "./view-store";
@@ -57,10 +58,11 @@ export class PostOffice extends DurableObject<Env> {
     // Inboxes given to an agent before agents also got the older mail.
     ctx.storage.transactionSync(() => {
       older.handOver(this.sql);
-      // Once: mail stored before subject and person counted.
-      if (ctx.storage.kv.get("threads_joined")) return;
-      threads.joinAllThreads(this.sql);
+      // Once each: mail from before subject and person counted, and notices from before they had a label.
+      if (!ctx.storage.kv.get("threads_joined")) threads.joinAllThreads(this.sql);
       ctx.storage.kv.put("threads_joined", true);
+      if (!ctx.storage.kv.get("notices_placed")) notices.placeOldNotices(this.sql);
+      ctx.storage.kv.put("notices_placed", true);
     });
     ctx.blockConcurrencyWhile(() => this.planRestore());
   }
@@ -91,6 +93,7 @@ export class PostOffice extends DurableObject<Env> {
       this.ctx.storage.transactionSync(() => {
         older.handOver(this.sql);
         threads.joinAllThreads(this.sql);
+        notices.placeOldNotices(this.sql);
       });
       subject = "Your mail was restored";
       text = `The backup ${folder} is back, with ${messages} messages. Agents have to connect again.\n\n` +
@@ -155,6 +158,7 @@ export class PostOffice extends DurableObject<Env> {
   createSession(hash: string, ttlMs: number) { passkey.createSession(this.sql, hash, ttlMs); }
   validSession(hash: string) { return passkey.validSession(this.sql, hash); }
   endSession(hash: string) { passkey.endSession(this.sql, hash); }
+  conversationOf(m: threads.Reply) { return threads.conversationOf(this.sql, m); }
   hasOlderMail(address: string) { return older.hasOlderMail(this.sql, address); }
   mailboxes() { return view.mailboxes(this.sql); }
   findThreads(q: view.Query) { return view.findThreads(this.sql, q).map((r) => ({ ...toMessage(r, false), count: Number(r.count), has_files: r.attachments !== "[]" })); }

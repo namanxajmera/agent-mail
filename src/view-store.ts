@@ -1,5 +1,6 @@
 // What the owner's mail UI reads. Nothing here changes a message, so an agent's unread mail stays unread.
 
+import { NOTICE } from "./notices";
 import { bothParts, UNOWNED } from "./older-mail";
 
 const PAGE_SIZE = 50;
@@ -24,7 +25,8 @@ export function mailboxes(sql: SqlStorage) {
 }
 
 /**
- * One page of conversations, newest first. Each row is the newest matching message, with `count` matching ones.
+ * One page of conversations, newest first. Each row is the newest matching message, with the `count` of all emails in the
+ * conversation, without notices.
  * A conversation that went on after the owner took the address back from an agent is one row too.
  * Mail between two inboxes here is stored in both. `root`, the first message's ID, joins the copies into one row.
  */
@@ -32,18 +34,22 @@ export function findThreads(sql: SqlStorage, q: Query) {
   return sql
     .exec(
       `WITH hit AS (
-         SELECT rowid AS id, timestamp, replace(inbox_id, '${UNOWNED}', '') AS address, thread_id, COUNT(*) OVER thread AS count,
-           ROW_NUMBER() OVER (thread ORDER BY timestamp DESC) AS place
+         SELECT rowid AS id, timestamp, replace(inbox_id, '${UNOWNED}', '') AS address, thread_id,
+           ROW_NUMBER() OVER (PARTITION BY replace(inbox_id, '${UNOWNED}', ''), thread_id ORDER BY timestamp DESC) AS place
          FROM message WHERE (?1 IS NULL OR inbox_id IN (?1, '${UNOWNED}' || ?1))
            AND (?2 IS NULL OR substr(inbox_id, instr(inbox_id, '@') + 1) = ?2)
            AND (?3 IS NULL OR instr(labels, '"' || ?3 || '"'))
            AND (?4 IS NULL OR instr(lower(subject || ' ' || from_addr || ' ' || to_addrs || ' ' || cc_addrs || ' ' || ifnull(bcc_addrs, '') || ' ' || text), lower(?4)))
-         WINDOW thread AS (PARTITION BY replace(inbox_id, '${UNOWNED}', ''), thread_id)),
+           -- A notice shows inside its conversation. It gets a row only when it has none.
+           AND NOT (instr(labels, '"${NOTICE}"') AND EXISTS (SELECT 1 FROM message about WHERE about.thread_id = message.thread_id
+             AND about.inbox_id IN (replace(message.inbox_id, '${UNOWNED}', ''), '${UNOWNED}' || replace(message.inbox_id, '${UNOWNED}', ''))
+             AND NOT instr(about.labels, '"${NOTICE}"')))),
        conversation AS (
-         SELECT id, timestamp, count, (SELECT message_id FROM message first WHERE first.inbox_id IN (hit.address, '${UNOWNED}' || hit.address)
+         SELECT id, timestamp, address, thread_id, (SELECT message_id FROM message first WHERE first.inbox_id IN (hit.address, '${UNOWNED}' || hit.address)
            AND first.thread_id = hit.thread_id
            ORDER BY first.timestamp LIMIT 1) AS root FROM hit WHERE place = 1)
-       SELECT m.*, page.count FROM (
+       SELECT m.*, (SELECT MAX(COUNT(*), 1) FROM message c WHERE c.inbox_id IN (page.address, '${UNOWNED}' || page.address)
+         AND c.thread_id = page.thread_id AND NOT instr(c.labels, '"${NOTICE}"')) AS count FROM (
          SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY root ORDER BY timestamp DESC) AS copy FROM conversation) WHERE copy = 1
          ORDER BY timestamp DESC LIMIT ${PAGE_SIZE} OFFSET ?5) page
        JOIN message m ON m.rowid = page.id ORDER BY m.timestamp DESC`,

@@ -251,9 +251,27 @@ check("the owner sees who a reply copies, each address once", held?.message.to.l
 await act("held", { id: held.id, action: "send" });
 await next(A, { subject: "Sent: Re: Question" });
 const chain = await tool("get_thread", { inboxId: inboxA, threadId: asked.threadId }, A);
-check("a reply that copies someone stays in the thread", chain.messageCount === 2 && chain.messages[1].cc?.join() === "copy@example.org"
+check("a reply that copies someone stays in the thread", chain.messageCount === 3 && chain.messages[1].cc?.join() === "copy@example.org"
   && chain.messages[1].bcc?.join() === "blind@example.org" && chain.messages[1].inReplyTo === asking && chain.messages[1].references?.includes(asking), chain);
 
+
+const askedRow = async () => (await ui(`threads?${new URLSearchParams({ inbox: inboxA })}`)).filter((t) => t.subject.includes("Question"));
+let rows = await askedRow();
+check("the owner sees the notice inside the conversation, not as a row or a count", rows.length === 1 && rows[0].count === 2 && rows[0].subject === "Re: Question"
+  && (await ui(`thread?${new URLSearchParams({ inbox: inboxA, thread: asked.threadId })}`)).at(-1).labels.includes("notice"), rows);
+await tool("reply_to_message", { inboxId: inboxA, messageId: asked.messageId, text: "No.", cc: ["third@example.org"] }, A);
+await act("held", { id: (await ui("waiting")).held[0].id, action: "block" });
+const blockedNotice = await next(A, { subject: "Blocked: Re: Question" });
+rows = await askedRow();
+const onlySent = (await ui(`threads?${new URLSearchParams({ inbox: inboxA, label: "sent" })}`)).find((t) => t.thread_id === asked.threadId);
+check("a filter still shows how many emails the conversation has", onlySent?.count === 2, onlySent);
+check("a blocked reply's notice too, and the agent gets it as before", blockedNotice.threadId === asked.threadId && blockedNotice.text.includes("Do not send it again") && rows.length === 1 && rows[0].count === 2, { blockedNotice, rows });
+await send("Never sent", { to: ["fourth@example.org"] });
+await act("held", { id: (await ui("waiting")).held[0].id, action: "block" });
+await next(A, { subject: "Blocked: Never sent" });
+check("a notice without a conversation keeps its own row", (await ui(`threads?${new URLSearchParams({ inbox: inboxA })}`)).some((t) => t.subject === "Blocked: Never sent"));
+await deliver(inboxA, `agent-mail@${MAIN}`, "Sent: Re: Question", "fake", { dmarc: "fail" });
+check("a forged notice is an ordinary email", (await askedRow()).length === 2);
 
 const inside = await tool("send_message", { inboxId: inboxA, to: [inboxA], bcc: [inboxB], subject: "Blind", text: "x" }, A);
 const blind = await next(B, { subject: "Blind" });
