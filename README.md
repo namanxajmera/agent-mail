@@ -31,7 +31,7 @@ Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client 
   <img src="docs/waiting-light.png" alt="An email to a new address, with the buttons Send once, Send and always allow, and Block">
 </picture>
 
-**Agents** lists connected agents and the outside addresses each can email without asking. There you can remove an address or disconnect an agent.
+**Agents** lists connected agents and the outside addresses each can email without asking. There you can rename an agent, remove an address or disconnect an agent.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/agents-dark.png">

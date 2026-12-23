@@ -1,6 +1,6 @@
 import { download } from "./files";
 import { domains, listed } from "./inbound";
-import { assignInbox, closeInbox, decideHeld, decideRequest, leaveDomain, waiting } from "./owner";
+import { assignInbox, closeInbox, decideHeld, decideRequest, leaveDomain, renameAgent, waiting } from "./owner";
 import { bodyOf, hasSession, json, logout } from "./passkey";
 import type { Outgoing } from "./send";
 import type { Env } from "./types";
@@ -61,6 +61,8 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       return act(request, (b) => office.disconnectApp(String(b.id), String(b.clientId)));
     case "POST /api/leave":
       return act(request, (b) => leaveDomain(env, String(b.id), String(b.domain)));
+    case "POST /api/rename":
+      return act(request, (b) => renameAgent(env, String(b.id), String(b.name ?? "")));
     case "POST /api/remove":
       return act(request, (b) => office.removeAgent(String(b.id)));
     case "POST /api/logout":

@@ -96,6 +96,13 @@ export function approveSignIn(sql: SqlStorage, s: SignIn): "ok" | "taken" | "clo
   return "ok";
 }
 
+/** Changes only the name. Everything an agent has hangs on its ID, so its inboxes, apps and mail stay. False when another agent has the name. */
+export function renameAgent(sql: SqlStorage, agentId: string, name: string): boolean {
+  if (sql.exec("SELECT 1 FROM account WHERE name = ? AND agent_id != ?", name, agentId).toArray().length) return false;
+  if (!sql.exec("UPDATE account SET name = ? WHERE agent_id = ? RETURNING 1", name, agentId).toArray().length) throw new Error("This agent no longer exists.");
+  return true;
+}
+
 /** Lets the owner approve one sign-in from a website in the next 10 minutes. */
 export function openConnectWindow(sql: SqlStorage): void {
   sql.exec("INSERT OR REPLACE INTO connect_window (id, expires_at) VALUES (1, ?)", iso(CONNECT_WINDOW_MS));

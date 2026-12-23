@@ -34,6 +34,8 @@ nav footer{margin-top:auto;padding-top:16px}
 .field{display:grid;gap:6px;max-width:340px;margin:20px 0 0}
 .field label{font-weight:500}
 .field small{display:block}
+.field form{display:flex;gap:8px}
+.field form input{flex:1;min-width:0}
 .check{margin:14px 0 0}
 .check input{vertical-align:-2px;margin:0 4px 0 0}
 .search{display:flex;align-items:center;gap:7px;height:30px;padding:0 9px;border-radius:var(--radius);background:var(--hover);color:var(--muted)}
@@ -488,7 +490,13 @@ const views = {
     const isLocal = (site) => ["localhost", "127.0.0.1", "[::1]"].includes(site);
     const signsInAt = (app) => app.sites.filter((s) => !isLocal(s)).join(", ") || "an app on a computer";
     const appNames = (a) => [...new Set(a.apps.map((app) => app.name))].join(", ");
-    const items = (await api("agents")).map((a) => ({ id: a.agentId, who: a.name, title: [appNames(a), perDomain(a).map(([domain, ids]) => `${ids.length} on ${domain}`).join(", ") || "No inboxes"].filter(Boolean).join(" · "), meta: a.apps.length ? "" : "Signed out", page: () => pageOf(a.name, null,
+    const renameForm = (a) => {
+      const name = el("input", { id: "name", value: a.name, required: true, maxLength: 64, autocomplete: "off", autocapitalize: "none", spellcheck: false });
+      return el("div", { className: "field" }, el("label", { htmlFor: "name" }, "Name"),
+        el("form", { onsubmit: (e) => e.preventDefault() }, name, action("Rename", "", "rename", () => ({ id: a.agentId, name: name.value }), "Renamed")),
+        el("small", {}, "Its addresses stay the same."));
+    };
+    const items = (await api("agents")).map((a) => ({ id: a.agentId, who: a.name, title: [appNames(a), perDomain(a).map(([domain, ids]) => `${ids.length} on ${domain}`).join(", ") || "No inboxes"].filter(Boolean).join(" · "), meta: a.apps.length ? "" : "Signed out", page: () => pageOf(a.name, null, renameForm(a),
       el("p", { className: "label" }, "Connected apps"),
       a.apps.length ? el("ul", { className: "allowed" }, a.apps.map((app) => el("li", {},
         el("span", {}, el("div", {}, app.name), el("div", { className: "sub" }, `${signsInAt(app)}, last renewed ${full(app.renewedAt)}`)),
