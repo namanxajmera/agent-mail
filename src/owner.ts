@@ -40,19 +40,21 @@ export async function decideHeld(env: Env, holdId: string, action: string): Prom
   if (action === "block") {
     if (!(await office.moveHold(holdId, "held", "blocked"))) throw new Error(GONE);
     await office.releaseFiles((out.attachments ?? []).map((a) => a.attachment_id));
-    return notifyAgent(env, out.inbox_id, `Blocked: ${out.subject}`, `The owner blocked your email to ${to}. Do not send it again.`);
+    return notifyAgent(env, out.inbox_id, `Blocked: ${out.subject}`, `The owner blocked your email to ${to}. Do not send it again.`,
+      await office.conversationOf({ ...out, message_id: "", from: out.inbox_id, labels: ["sent"], timestamp: new Date().toISOString() }));
   }
   // Moved before sending, so a second press cannot send twice. Moved back if sending fails, so the owner can retry.
   if (!(await office.moveHold(holdId, "held", "sent"))) throw new Error(GONE);
+  let sent;
   try {
-    await deliver(env, held.agentId, out);
+    sent = await deliver(env, held.agentId, out);
   } catch (err) {
     await office.moveHold(holdId, "sent", "held");
     throw err;
   }
   // A hold from an inbox in APPROVE_EVERY_SEND has no new recipients, so it never allows future sends.
   if (action === "always") await office.allow(held.agentId, held.newRecipients);
-  await notifyAgent(env, out.inbox_id, `Sent: ${out.subject}`, `The owner approved your email to ${to}. It has been sent.`);
+  await notifyAgent(env, out.inbox_id, `Sent: ${out.subject}`, `The owner approved your email to ${to}. It has been sent.`, sent.thread_id);
 }
 
 const LOCAL_PART = /^(\*|[a-z0-9][a-z0-9._-]{0,63})$/;

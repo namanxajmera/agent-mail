@@ -5,7 +5,7 @@ import { normalizeAddress } from "./inbound";
 import { bothParts } from "./older-mail";
 import type { NewMessage } from "./types";
 
-type Reply = Pick<NewMessage, "message_id" | "inbox_id" | "from" | "to" | "subject" | "labels" | "in_reply_to" | "references" | "sender_auth"> & { timestamp: string };
+export type Reply = Pick<NewMessage, "message_id" | "inbox_id" | "from" | "to" | "subject" | "labels" | "in_reply_to" | "references" | "sender_auth"> & { timestamp: string };
 
 const REPLY_PREFIX = /^\s*((re|aw|sv|antw)(\[\d+\])?\s*:\s*)+/i;
 /** A reply without a link to the conversation joins it only this long after the last email with that person. */
@@ -30,7 +30,7 @@ export function conversationOf(sql: SqlStorage, m: Reply): string | null {
  * Newsletters and receipts repeat a subject, so only a "Re:" counts, and only with the same person. A sender must be
  * verified, or a forged one could slip into a conversation.
  */
-function threadBySubject(sql: SqlStorage, m: Reply): string | null {
+export function threadBySubject(sql: SqlStorage, m: Reply): string | null {
   const subject = m.subject.replace(REPLY_PREFIX, "").trim();
   if (!subject || !REPLY_PREFIX.test(m.subject)) return null;
   const people = new Set((isSent(m.labels) ? m.to : isVerified(m.sender_auth ?? "internal") ? [m.from] : []).map(normalizeAddress));

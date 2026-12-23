@@ -1,4 +1,5 @@
 import { SENDER_NAME } from "./inbound";
+import { NOTICE } from "./notices";
 import type { Env } from "./types";
 
 /** Emails the owner. Every email links to the agents page, the owner's kill switch. */
@@ -12,12 +13,16 @@ export async function emailOwner(env: Env, origin: string, subject: string, text
   });
 }
 
-/** Drops a notice from agent-mail into an agent's inbox, which also wakes its wait_for_email. */
-export async function notifyAgent(env: Env, inboxId: string, subject: string, text: string): Promise<void> {
+/**
+ * Drops a notice from agent-mail into an agent's inbox, which also wakes its wait_for_email. With the ID of the thread it
+ * is about, the owner sees it as a small note in that conversation.
+ */
+export async function notifyAgent(env: Env, inboxId: string, subject: string, text: string, threadId?: string | null): Promise<void> {
   await env.POST_OFFICE.getByName("mail").receive({
     inbox_id: inboxId,
     message_id: `<${crypto.randomUUID()}@${env.DOMAIN}>`,
-    labels: ["received", "unread"],
+    thread_id: threadId ?? undefined,
+    labels: ["received", "unread", NOTICE],
     from: `${SENDER_NAME}@${env.DOMAIN}`,
     to: [inboxId],
     cc: [],
