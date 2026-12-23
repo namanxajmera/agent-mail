@@ -1,10 +1,6 @@
 // What the owner's mail UI reads. Nothing here changes a message, so an agent's unread mail stays unread.
 
-/**
- * Mail to an address no agent owns is stored under this prefix plus the address. An agent that later gets the
- * address therefore starts with an empty inbox and cannot read the owner's older mail.
- */
-export const UNOWNED = "unowned:";
+import { bothParts, UNOWNED } from "./older-mail";
 
 const PAGE_SIZE = 50;
 
@@ -29,21 +25,23 @@ export function mailboxes(sql: SqlStorage) {
 
 /**
  * One page of conversations, newest first. Each row is the newest matching message, with `count` matching ones.
+ * A conversation that went on after the owner took the address back from an agent is one row too.
  * Mail between two inboxes here is stored in both. `root`, the first message's ID, joins the copies into one row.
  */
 export function findThreads(sql: SqlStorage, q: Query) {
   return sql
     .exec(
       `WITH hit AS (
-         SELECT rowid AS id, timestamp, inbox_id, thread_id, COUNT(*) OVER thread AS count,
+         SELECT rowid AS id, timestamp, replace(inbox_id, '${UNOWNED}', '') AS address, thread_id, COUNT(*) OVER thread AS count,
            ROW_NUMBER() OVER (thread ORDER BY timestamp DESC) AS place
          FROM message WHERE (?1 IS NULL OR inbox_id IN (?1, '${UNOWNED}' || ?1))
            AND (?2 IS NULL OR substr(inbox_id, instr(inbox_id, '@') + 1) = ?2)
            AND (?3 IS NULL OR instr(labels, '"' || ?3 || '"'))
-           AND (?4 IS NULL OR instr(lower(subject || ' ' || from_addr || ' ' || to_addrs || ' ' || text), lower(?4)))
-         WINDOW thread AS (PARTITION BY inbox_id, thread_id)),
+           AND (?4 IS NULL OR instr(lower(subject || ' ' || from_addr || ' ' || to_addrs || ' ' || cc_addrs || ' ' || ifnull(bcc_addrs, '') || ' ' || text), lower(?4)))
+         WINDOW thread AS (PARTITION BY replace(inbox_id, '${UNOWNED}', ''), thread_id)),
        conversation AS (
-         SELECT id, timestamp, count, (SELECT message_id FROM message first WHERE first.inbox_id = hit.inbox_id AND first.thread_id = hit.thread_id
+         SELECT id, timestamp, count, (SELECT message_id FROM message first WHERE first.inbox_id IN (hit.address, '${UNOWNED}' || hit.address)
+           AND first.thread_id = hit.thread_id
            ORDER BY first.timestamp LIMIT 1) AS root FROM hit WHERE place = 1)
        SELECT m.*, page.count FROM (
          SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY root ORDER BY timestamp DESC) AS copy FROM conversation) WHERE copy = 1
@@ -53,6 +51,11 @@ export function findThreads(sql: SqlStorage, q: Query) {
     .toArray();
 }
 
+/** sent_bcc: only the sender's copy says who got a blind copy, but the owner may be reading a recipient's. */
 export function threadRows(sql: SqlStorage, inboxId: string, threadId: string) {
-  return sql.exec("SELECT * FROM message WHERE inbox_id = ? AND thread_id = ? ORDER BY timestamp", inboxId, threadId).toArray();
+  return sql.exec(
+    `SELECT *, (SELECT bcc_addrs FROM message sent WHERE sent.inbox_id IN (m.from_addr, '${UNOWNED}' || m.from_addr)
+    AND sent.message_id = m.message_id AND bcc_addrs IS NOT NULL) AS sent_bcc
+    FROM message m WHERE inbox_id IN (?, ?) AND thread_id = ? ORDER BY timestamp`,
+    ...bothParts(inboxId), threadId).toArray();
 }

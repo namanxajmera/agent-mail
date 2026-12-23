@@ -22,7 +22,7 @@ export async function waiting(env: Env) {
     return { id: h.holdId, agent: h.agentName, newRecipients: h.newRecipients, message: out,
       // HTML can hide text from the reader. The owner sees all of it.
       allText: out.html ? [out.text ?? "", htmlToText(out.html)].filter(Boolean).join("\n\n") : null,
-      original: original && { from: original.from, sender_verified: original.sender_verified, timestamp: original.timestamp, text: original.text } };
+      original: original && { from: original.from, to: original.to, cc: original.cc, sender_verified: original.sender_verified, timestamp: original.timestamp, text: original.text } };
   }));
   const requests = await Promise.all((await office.ownerRequests()).map(async (r) => (
     { id: r.requestId, agent: r.agentName, ...(await describe(env, r.agentId, r.action).catch(() => UNREADABLE)) })));
@@ -69,7 +69,8 @@ export async function assignInbox(env: Env, address: string, agentId: string): P
   if (agentId) {
     await notifyAgent(env, inboxId, `You now have the inbox ${inboxId}`, name === "*"
       ? `It gets all mail to ${domain} addresses that have no inbox of their own. It only receives. Each message's "to" names the address.`
-      : "The owner gave you this inbox. You can read its mail and send from it.");
+      : "The owner gave you this inbox. You can read all its mail and send from it. Mail from before you had it may be marked as read. " +
+        "Look at it with list_messages, and answer in the same conversation with reply_to_message.");
   }
   if (before) await tellLost(env, before, inboxId);
 }
@@ -136,6 +137,7 @@ async function describe(env: Env, agentId: string, action: OwnerAction): Promise
       const domain = domainOf(action.inboxId);
       const reasons = [
         isReserved(env, action.inboxId) ? "It is a reserved address. Mail to it may be meant for you." : "",
+        (await office.hasOlderMail(action.inboxId)) ? "It already has mail. The agent gets that too." : "",
         (await office.hasDomain(agentId, domain)) ? "" : `${domain} is new to this agent. If you approve, it can also create more inboxes there without asking.`,
         (await office.inboxesOf(agentId)).length >= INBOX_LIMIT ? `The agent already has ${INBOX_LIMIT} or more inboxes.` : "",
       ];

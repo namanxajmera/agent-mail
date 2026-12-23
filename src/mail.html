@@ -72,10 +72,11 @@ nav footer{margin-top:auto;padding-top:16px}
 .msg{border-top:1px solid var(--line);padding:18px 0}
 .page>h2+.msg,.sub+.msg{margin-top:18px}
 .msg>header{display:grid;grid-template-columns:32px minmax(0,1fr) auto;column-gap:12px;align-items:center}
-.face{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--select);font-weight:600;font-size:13px;grid-row:span 2}
+.face{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--select);font-weight:600;font-size:13px;grid-row:span 2;align-self:start}
 .msg .from{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .msg .from small{font-weight:400;margin-left:4px}
-.msg .to{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;grid-column:2/-1}
+.msg .to{color:var(--muted);font-size:12px;overflow-wrap:anywhere;grid-column:2/-1}
+.msg.closed .to{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .msg time{color:var(--muted);font-size:12px}
 .msg.closed>header{cursor:pointer}
 .msg.closed .content{display:none}
@@ -295,7 +296,7 @@ async function loadMail(route, isRestart) {
     const isSent = m.labels.includes("sent"), label = group(m.timestamp);
     const node = row({
       id: m.inbox_id + "/" + m.thread_id, href: link(route.view, route.arg, m.inbox_id, m.thread_id),
-      prefix: isSent ? "To" : "", who: isSent ? m.to.map(nameOf).join(", ") : nameOf(m.from),
+      prefix: isSent ? "To" : "", who: isSent ? [m.to, m.cc, m.bcc].find((l) => l?.length)?.map(nameOf).join(", ") : nameOf(m.from),
       meta: [m.has_files && icon("clip"), " " + shortDate(m.timestamp)], title: (m.subject || "(no subject)") + (m.count > 1 ? `  (${m.count})` : ""),
       snippet: m.preview, tip: route.view === "inbox" ? undefined : bareId(m.inbox_id),
     });
@@ -451,7 +452,7 @@ function message(m, isOpen) {
   const content = el("div", { className: "content" });
   const to = el("div", { className: "to" });
   const fill = () => {
-    to.textContent = "to " + m.to.map(bare).join(", ") + (m.cc.length ? ", cc " + m.cc.map(bare).join(", ") : "");
+    to.replaceChildren(...["to", "cc", "bcc"].filter((k) => m[k]?.length).map((k) => el("div", {}, k + " " + m[k].map(bare).join(", "))));
     content.append(...[m.sender_verified ? null : el("div", { className: "note" }, "This sender could not be verified. The address may be forged."), ...body(m),
       files(m.attachments, { inbox: m.inbox_id, message: m.message_id })].filter(Boolean));
   };
@@ -502,7 +503,7 @@ const views = {
         h.message.warnings?.length ? el("p", { className: "text alert", role: "alert" }, "Check this one. It looks like it has " + h.message.warnings.join(" and ") + ".") : null,
         ...body(h.message), files(h.message.attachments, { hold: h.id }),
         h.allText && el("p", { className: "label" }, "All text in it, also hidden text"), h.allText && el("div", { className: "text" }, linked(h.allText)),
-        h.original && el("p", { className: "label" }, "In reply to"), h.original && message({ ...h.original, to: [h.message.inbox_id], cc: [], preview: "" }, true),
+        h.original && el("p", { className: "label" }, "In reply to"), h.original && message({ ...h.original, preview: "" }, true),
         el("div", { className: "decide" }, action(h.newRecipients.length ? "Send once" : "Send", "primary", "held", { id: h.id, action: "send" }, "Sent"),
           h.newRecipients.length ? action("Send and always allow", "", "held", { id: h.id, action: "always" }, "Sent. Later emails to this address need no approval.") : null,
           action("Block", "danger", "held", { id: h.id, action: "block" }, "Blocked"))) })),
@@ -525,7 +526,7 @@ const views = {
           el("dt", {}, "New mail"), el("dd", {}, (m.isOpen ? "Stored here" : whenClosed) + (m.forwardsTo ? ", with a copy to " + m.forwardsTo : "")),
           m.agent && [el("dt", {}, "Sending"), el("dd", {}, isRest ? "Not possible from here" : m.approvesEverySend ? "You approve every email to an outside address" : "You approve the first email to each outside address, and every file")],
           el("dt", {}, "Mail"), el("dd", {}, el("a", { href: link("inbox", m.address) }, "Open this mailbox"))),
-        field("Who can use it", chooser(m.agent), m.agent ? "Another agent also gets the mail already in it." : "An agent does not get the mail that came while only you had it."),
+        field("Who can use it", chooser(m.agent), "An agent also gets the mail already in it, so it can continue those conversations."),
         el("div", { className: "decide" }, assign("Save", () => m.address, "Saved"),
           m.isOpen && action("Close inbox", "danger", "inbox", { action: "close", address: m.address }, m.address + " is closed",
             `Close ${plain(m.address)}? You keep its mail.` + (m.agent ? ` ${m.agent} loses access, and its emails that wait for approval are cancelled.` : "") + ` New mail to it: ${whenClosed[0].toLowerCase() + whenClosed.slice(1)}.`))) };
@@ -535,7 +536,7 @@ const views = {
       const isRest = el("input", { type: "checkbox", id: "rest", onchange: () => { local.disabled = isRest.checked; } });
       return pageOf("New inbox", null, field("Address", local), field("Domain", domain),
         el("p", { className: "check" }, el("label", {}, isRest, " All other addresses on this domain, also ones that do not exist yet")),
-        field("Who can use it", chooser(agents[0]?.name)),
+        field("Who can use it", chooser(agents[0]?.name), "If this address already has mail, an agent gets that too."),
         el("div", { className: "decide" }, assign("Create inbox", () => (isRest.checked ? "*" : local.value) + "@" + domain.value, "Saved")));
     };
     items.sort((a, b) => domains.indexOf(a.group) - domains.indexOf(b.group));

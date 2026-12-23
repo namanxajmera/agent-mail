@@ -55,6 +55,8 @@ export interface Message {
   from: string;
   to: string[];
   cc: string[];
+  /** Only on the sender's own copy. No recipient may see it. */
+  bcc?: string[];
   subject: string;
   preview: string;
   text?: string;

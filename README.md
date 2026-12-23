@@ -38,12 +38,12 @@ Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client 
   <img src="docs/agents-light.png" alt="An agent with its connected app, inbox, activity and allowed addresses">
 </picture>
 
-**Inboxes** shows every address by domain and which agent uses it. There you add an inbox, give it to another agent, keep it to yourself, or close it. An agent can also get every other address on a domain.
+**Inboxes** shows every address by domain and which agent uses it. There you add an inbox, give it to another agent, keep it to yourself, or close it. An agent gets the mail already in an inbox too, so it can continue those conversations. An agent can also get every other address on a domain.
 
 ## Safety
 
 - The first email from an agent to a new outside address waits for you. So does every email to an outside address that has files, or that looks like it holds a password, a key, a code or a sign-in link.
-- Deleting an inbox, adding a webhook, a first inbox on a new domain, a reserved address and any inbox past an agent's 20th also wait for you.
+- Deleting an inbox, adding a webhook, a first inbox on a new domain, a reserved address, an address that already has mail and any inbox past an agent's 20th also wait for you.
 - An agent reads only its own inboxes. It can send 50 outside emails a day and 20 an hour in one thread.
 - An agent with an inbox in `APPROVE_EVERY_SEND` needs approval for every outside email, from any of its inboxes.
 - An agent can still be tricked into rewording a secret for an address you always allow. Only `APPROVE_EVERY_SEND` stops that.
