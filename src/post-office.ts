@@ -5,6 +5,7 @@ import * as guard from "./guard-store";
 import * as oauth from "./oauth-store";
 import * as older from "./older-mail";
 import * as passkey from "./passkey-store";
+import * as threads from "./threads";
 import * as view from "./view-store";
 import { extractCodes, extractLinks, htmlToText, signInLinks, visible } from "./extract";
 import { bareAddress } from "./inbound";
@@ -54,7 +55,13 @@ export class PostOffice extends DurableObject<Env> {
     this.sql.exec(SCHEMA + oauth.OAUTH_SCHEMA + guard.GUARD_SCHEMA + files.FILE_SCHEMA + passkey.PASSKEY_SCHEMA);
     if (!this.sql.exec("SELECT * FROM message LIMIT 0").columnNames.includes("bcc_addrs")) this.sql.exec("ALTER TABLE message ADD COLUMN bcc_addrs TEXT");
     // Inboxes given to an agent before agents also got the older mail.
-    ctx.storage.transactionSync(() => older.handOver(this.sql));
+    ctx.storage.transactionSync(() => {
+      older.handOver(this.sql);
+      // Once: mail stored before subject and person counted.
+      if (ctx.storage.kv.get("threads_joined")) return;
+      threads.joinAllThreads(this.sql);
+      ctx.storage.kv.put("threads_joined", true);
+    });
     ctx.blockConcurrencyWhile(() => this.planRestore());
   }
 
@@ -81,7 +88,10 @@ export class PostOffice extends DurableObject<Env> {
     let [subject, text] = ["", ""];
     try {
       const { messages, before } = await backup.restore(this.env, this.ctx.storage, folder);
-      this.ctx.storage.transactionSync(() => older.handOver(this.sql));
+      this.ctx.storage.transactionSync(() => {
+        older.handOver(this.sql);
+        threads.joinAllThreads(this.sql);
+      });
       subject = "Your mail was restored";
       text = `The backup ${folder} is back, with ${messages} messages. Agents have to connect again.\n\n` +
         `The mail from just before the restore is in the backup ${before}.\n\nNow delete the secret RESTORE_FROM.`;
@@ -347,28 +357,19 @@ export class PostOffice extends DurableObject<Env> {
   // Internals
 
   private store(m: NewMessage): Message {
-    const threadId = m.thread_id ?? this.threadOf(m.inbox_id, [m.in_reply_to, ...(m.references ?? [])]) ?? crypto.randomUUID();
+    const timestamp = m.timestamp ?? new Date().toISOString();
+    const threadId = m.thread_id ?? threads.conversationOf(this.sql, { ...m, timestamp }) ?? crypto.randomUUID();
     const row = this.sql
       .exec(
         `INSERT INTO message (inbox_id, message_id, thread_id, labels, timestamp, from_addr, to_addrs, cc_addrs, subject,
            text, html, in_reply_to, refs, attachments, sender_auth, bcc_addrs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (inbox_id, message_id) DO UPDATE SET labels = labels RETURNING *`,
-        m.inbox_id, m.message_id, threadId, JSON.stringify(m.labels), m.timestamp ?? new Date().toISOString(),
+        m.inbox_id, m.message_id, threadId, JSON.stringify(m.labels), timestamp,
         m.from, JSON.stringify(m.to), JSON.stringify(m.cc), m.subject, m.text || htmlToText(m.html), m.html, m.in_reply_to ?? null,
         JSON.stringify(m.references ?? []), JSON.stringify(m.attachments ?? []), m.sender_auth ?? "internal", m.bcc?.length ? JSON.stringify(m.bcc) : null,
       )
       .one();
     return toMessage(row, true);
-  }
-
-  /** The thread one of these messages is in. It may be in the mail only the owner can read, so the owner sees one conversation. */
-  private threadOf(inboxId: string, ids: (string | undefined)[]): string | null {
-    for (const id of ids) {
-      if (!id) continue;
-      const row = this.sql.exec("SELECT thread_id FROM message WHERE inbox_id IN (?, ?) AND message_id = ?", ...older.bothParts(inboxId), id).toArray()[0];
-      if (row) return String(row.thread_id);
-    }
-    return null;
   }
 
   private markRead(inboxId: string, messageIds: string[]): void {
@@ -410,7 +411,7 @@ export class PostOffice extends DurableObject<Env> {
 
   /** Messages this inbox sent in the last hour in the thread that `refs` point into. Used for the reply cap. */
   sentInThreadLastHour(inboxId: string, refs: string[]): number {
-    const threadId = this.threadOf(inboxId, refs);
+    const threadId = threads.threadOf(this.sql, inboxId, refs);
     if (!threadId) return 0;
     const since = new Date(Date.now() - 3600_000).toISOString();
     return Number(this.sql.exec(

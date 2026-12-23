@@ -1,5 +1,7 @@
 // Mail that came while no agent had an address. Only the owner sees it, until the owner gives the address to an agent.
 
+import { joinThreads } from "./threads";
+
 /** Mail to an address no agent owns is stored under this prefix plus the address, where no agent can reach it. */
 export const UNOWNED = "unowned:";
 
@@ -23,17 +25,7 @@ export function handOver(sql: SqlStorage): void {
     const moved = sql.exec(
       `UPDATE OR IGNORE message SET inbox_id = ?1, labels = (SELECT json_group_array(value) FROM json_each(labels) WHERE value != 'unread')
        WHERE inbox_id = '${UNOWNED}' || ?1 RETURNING 1`, inbox_id).toArray().length;
+    // A reply may have come to the agent while the mail it answers was only the owner's.
     if (moved) joinThreads(sql, String(inbox_id));
-  }
-}
-
-/** Joins conversations that were split because a reply came to the agent and the mail it answers was only the owner's. */
-function joinThreads(sql: SqlStorage, inboxId: string): void {
-  const threadOf = (id: string) => sql.exec("SELECT thread_id FROM message WHERE inbox_id = ? AND message_id = ?", inboxId, id).toArray()[0]?.thread_id;
-  const replies = sql.exec("SELECT message_id, in_reply_to, refs FROM message WHERE inbox_id = ? AND (in_reply_to IS NOT NULL OR refs != '[]') ORDER BY timestamp", inboxId).toArray();
-  for (const r of replies) {
-    const answered = [r.in_reply_to, ...JSON.parse(String(r.refs))].filter(Boolean).map(threadOf).find(Boolean);
-    const current = threadOf(String(r.message_id))!;
-    if (answered && answered !== current) sql.exec("UPDATE message SET thread_id = ? WHERE inbox_id = ? AND thread_id = ?", answered, inboxId, current);
   }
 }
