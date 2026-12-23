@@ -26,7 +26,7 @@ export function mailboxes(sql: SqlStorage) {
 
 /**
  * One page of conversations, newest first. Each row is the newest matching message, with the `count` of all emails in the
- * conversation, without notices.
+ * conversation, without notices, and the subject of the first one as `title`.
  * A conversation that went on after the owner took the address back from an agent is one row too.
  * Mail between two inboxes here is stored in both. `root`, the first message's ID, joins the copies into one row.
  */
@@ -49,7 +49,9 @@ export function findThreads(sql: SqlStorage, q: Query) {
            AND first.thread_id = hit.thread_id
            ORDER BY first.timestamp LIMIT 1) AS root FROM hit WHERE place = 1)
        SELECT m.*, (SELECT MAX(COUNT(*), 1) FROM message c WHERE c.inbox_id IN (page.address, '${UNOWNED}' || page.address)
-         AND c.thread_id = page.thread_id AND NOT instr(c.labels, '"${NOTICE}"')) AS count FROM (
+         AND c.thread_id = page.thread_id AND NOT instr(c.labels, '"${NOTICE}"')) AS count,
+         (SELECT subject FROM message t WHERE t.inbox_id IN (page.address, '${UNOWNED}' || page.address) AND t.thread_id = page.thread_id
+           AND NOT instr(t.labels, '"${NOTICE}"') ORDER BY t.timestamp LIMIT 1) AS title FROM (
          SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY root ORDER BY timestamp DESC) AS copy FROM conversation) WHERE copy = 1
          ORDER BY timestamp DESC LIMIT ${PAGE_SIZE} OFFSET ?5) page
        JOIN message m ON m.rowid = page.id ORDER BY m.timestamp DESC`,

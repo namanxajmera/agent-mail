@@ -58,11 +58,13 @@ export class PostOffice extends DurableObject<Env> {
     // Inboxes given to an agent before agents also got the older mail.
     ctx.storage.transactionSync(() => {
       older.handOver(this.sql);
-      // Once each: mail from before subject and person counted, and notices from before they had a label.
-      if (!ctx.storage.kv.get("threads_joined")) threads.joinAllThreads(this.sql);
-      ctx.storage.kv.put("threads_joined", true);
+      // Once each: mail stored under older rules, notices from before they had a label, and Bcc from before it was stored.
+      if (ctx.storage.kv.get("threads_joined") !== threads.RULES) threads.joinAllThreads(this.sql);
+      ctx.storage.kv.put("threads_joined", threads.RULES);
       if (!ctx.storage.kv.get("notices_placed")) notices.placeOldNotices(this.sql);
       ctx.storage.kv.put("notices_placed", true);
+      if (!ctx.storage.kv.get("bcc_filled")) notices.fillOldBcc(this.sql);
+      ctx.storage.kv.put("bcc_filled", true);
     });
     ctx.blockConcurrencyWhile(() => this.planRestore());
   }
@@ -94,6 +96,7 @@ export class PostOffice extends DurableObject<Env> {
         older.handOver(this.sql);
         threads.joinAllThreads(this.sql);
         notices.placeOldNotices(this.sql);
+        notices.fillOldBcc(this.sql);
       });
       subject = "Your mail was restored";
       text = `The backup ${folder} is back, with ${messages} messages. Agents have to connect again.\n\n` +
@@ -161,7 +164,7 @@ export class PostOffice extends DurableObject<Env> {
   conversationOf(m: threads.Reply) { return threads.conversationOf(this.sql, m); }
   hasOlderMail(address: string) { return older.hasOlderMail(this.sql, address); }
   mailboxes() { return view.mailboxes(this.sql); }
-  findThreads(q: view.Query) { return view.findThreads(this.sql, q).map((r) => ({ ...toMessage(r, false), count: Number(r.count), has_files: r.attachments !== "[]" })); }
+  findThreads(q: view.Query) { return view.findThreads(this.sql, q).map((r) => ({ ...toMessage(r, false), count: Number(r.count), title: visible(String(r.title ?? r.subject)), has_files: r.attachments !== "[]" })); }
   /** A thread as the owner sees it: with HTML, and without marking anything read for the agent. */
   viewThread(inboxId: string, threadId: string) { return view.threadRows(this.sql, inboxId, threadId).map((r) => (
     { ...toMessage({ ...r, bcc_addrs: r.sent_bcc }, true), html: String(r.html) })); }

@@ -257,7 +257,7 @@ check("a reply that copies someone stays in the thread", chain.messageCount === 
 
 const askedRow = async () => (await ui(`threads?${new URLSearchParams({ inbox: inboxA })}`)).filter((t) => t.subject.includes("Question"));
 let rows = await askedRow();
-check("the owner sees the notice inside the conversation, not as a row or a count", rows.length === 1 && rows[0].count === 2 && rows[0].subject === "Re: Question"
+check("the owner sees the notice inside the conversation, not as a row or a count", rows.length === 1 && rows[0].count === 2 && rows[0].subject === "Re: Question" && rows[0].title === "Question"
   && (await ui(`thread?${new URLSearchParams({ inbox: inboxA, thread: asked.threadId })}`)).at(-1).labels.includes("notice"), rows);
 await tool("reply_to_message", { inboxId: inboxA, messageId: asked.messageId, text: "No.", cc: ["third@example.org"] }, A);
 await act("held", { id: (await ui("waiting")).held[0].id, action: "block" });
@@ -340,6 +340,15 @@ await tool("send_message", { inboxId: inboxA, to: ["other@example.org"], cc: [ou
 [held] = (await ui("waiting")).held;
 await act("held", { id: held.id, action: "send" });
 check("someone in CC does not pull an email to another person in", (await threadIdOf("Quote, copy")) === apart["another person"]);
+
+const doubtful = await plainMail("no-dmarc@example.org", "Fix this", "Fix, first", { dmarc: "none" });
+await tool("send_message", { inboxId: inboxA, to: ["no-dmarc@example.org"], subject: "Re: Fix this", text: "Fix, sent as new" }, A);
+[held] = (await ui("waiting")).held;
+await act("held", { id: held.id, action: "send" });
+check("a new email with Re: also joins an unverified sender's email", !!doubtful && (await threadIdOf("Fix, sent as new")) === doubtful);
+check("that sender's next email still stays apart without a link", (await plainMail("no-dmarc@example.org", "Re: Fix this", "Fix, next", { dmarc: "none" })) !== doubtful);
+await tool("send_message", { inboxId: inboxA, to: [outside], subject: "Re: Quote", text: "Quote, after the forged one" }, A);
+check("the latest verified email goes before a later forged one, and before one to somebody else with a CC", (await threadIdOf("Quote, after the forged one")) === apart["the same subject without Re:"]);
 
 // Unowned addresses on a domain that also gets ordinary mail
 
