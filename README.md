@@ -20,7 +20,7 @@ Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client 
 
 ## The UI
 
-`https://mail.your-domain.com` shows all mail, sent and received, by domain and inbox, with attachments and search. The pictures show made-up mail.
+`https://mail.your-domain.com` shows all mail, sent and received, by domain and inbox, with attachments and search. Images, PDFs, Excel files and text files open in the page. The pictures show made-up mail.
 
 ![Reading a conversation, approving an email that waits, and opening an agent](docs/demo.gif)
 

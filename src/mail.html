@@ -103,6 +103,19 @@ dialog header a{padding:4px 6px;font-weight:500;white-space:nowrap}
 .view iframe{height:100%;border-radius:0}
 .view pre{margin:0;padding:18px 20px;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.6 ui-monospace,Menlo,monospace;background:var(--panel)}
 .view .empty{margin:auto}
+.view.book{grid-template-rows:auto minmax(0,1fr);overflow:hidden;background:var(--panel)}
+.book .tabs{margin:0;padding:0 16px;overflow-x:auto;border-bottom:1px solid var(--line)}
+.book .tabs button{flex:none;margin:0}
+.sheet{overflow:auto;overscroll-behavior:contain}
+.sheet p{margin:0;padding:12px 16px;color:var(--muted)}
+.sheet table{width:max-content;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.sheet :is(td,th){padding:4px 10px;border:solid var(--line);border-width:0 1px 1px 0;vertical-align:top}
+.sheet td{max-width:360px;white-space:pre-wrap;overflow-wrap:break-word}
+.sheet td.number{text-align:right;white-space:nowrap}
+.sheet td.bold{font-weight:600}
+.sheet th{position:sticky;left:0;background:var(--bg);color:var(--muted);font-weight:400;font-size:11.5px;text-align:center}
+.sheet thead th{top:0;z-index:1}
+.sheet thead th:first-child{z-index:2}
 .alert{color:var(--danger);font-weight:500}
 .allowed{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .allowed li{display:flex;align-items:center;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
@@ -141,6 +154,7 @@ dd{margin:0}
 <dialog aria-label="Attachment"></dialog>
 <div id="toast" role="status"></div>
 <script>
+/*XLSX*/
 const $ = (selector) => document.querySelector(selector);
 const [nav, head, rows, reader, viewer, toast] = ["nav", "#list header", "#rows", "#reader", "dialog", "#toast"].map($);
 
@@ -345,17 +359,57 @@ function body(m) {
   return [frame, text, el("div", { className: "tools" }, images, m.text && swap)];
 }
 
-/** How the page can show a file: "image", "pdf", "text", or "" when it cannot. */
+/** How the page can show a file: "image", "pdf", "sheet", "text", or "" when it cannot. */
 function kindOf({ content_type: type, filename }) {
   if (/^image\/(png|jpe?g|gif|webp|avif|bmp|svg\+xml)/i.test(type)) return "image";
   if (/^application\/pdf/i.test(type) || /\.pdf$/i.test(filename)) return "pdf";
+  if (/^application\/vnd\.(openxmlformats-officedocument\.spreadsheetml\.sheet|ms-excel\.sheet\.macroenabled)/i.test(type) || /\.xls[xm]$/i.test(filename)) return "sheet";
   if (/^image\/|^(audio|video)\//i.test(type)) return "";
   return /^text\/|^application\/(json|xml|csv|x-yaml|yaml)/i.test(type) || /\.(txt|md|csv|tsv|json|xml|ya?ml|log|ics|eml)$/i.test(filename) ? "text" : "";
 }
 
+/** One sheet as a table, with Excel's column letters and row numbers. */
+function sheetTable({ rows, width, isCut }) {
+  if (!rows.length) return [el("p", {}, isCut ? "The cells of this sheet are too far to the right to show here. Download the file to see them." : "This sheet is empty.")];
+  const line = ({ number, cells }) => {
+    const row = el("tr", {}, el("th", { scope: "row" }, String(number)));
+    let col = 0;
+    cells.forEach((cell, i) => {
+      if (cell.col < col) return;
+      for (; col < cell.col; col++) row.append(el("td"));
+      // Long text runs on over the empty cells next to it, as in Excel.
+      const next = cells[i + 1]?.col ?? width, colSpan = !cell.isNumber && cell.text.length > 30 ? Math.max(next - col, 1) : 1;
+      row.append(el("td", { className: (cell.isNumber ? "number " : "") + (cell.isBold ? "bold" : ""), colSpan }, cell.text));
+      col += colSpan;
+    });
+    for (; col < width; col++) row.append(el("td"));
+    return row;
+  };
+  return [el("table", {}, el("thead", {}, el("tr", {}, el("th"), Array.from({ length: width }, (_, n) => el("th", { scope: "col" }, columnName(n))))), el("tbody", {}, rows.map(line))),
+    isCut && el("p", {}, `Only the first ${MAX_ROWS} rows and ${MAX_COLS} columns are shown. Download the file to see all of it.`)].filter(Boolean);
+}
+
+/** A spreadsheet: a tab for each sheet above the open one. Hidden sheets are shown too, so that nothing in a file goes unseen. */
+async function showBook(view, bytes) {
+  const sheets = await openXlsx(bytes), sheet = el("div", { className: "sheet", tabIndex: 0 });
+  const open = async (at) => {
+    tabs.forEach((t, i) => t.setAttribute("aria-pressed", i === at));
+    sheet.replaceChildren(el("p", {}, "Loading"));
+    const content = await sheets[at].read().then(sheetTable).catch((err) => [el("p", {}, err.message)]);
+    if (tabs[at].getAttribute("aria-pressed") !== "true") return;
+    sheet.replaceChildren(...content);
+    sheet.scrollTo(0, 0);
+  };
+  const tabs = sheets.map((s, i) => el("button", { onclick: () => open(i) }, s.name + (s.isHidden ? " (hidden)" : "")));
+  if (!tabs.length) throw new Error("This spreadsheet has no sheets.");
+  view.classList.add("book");
+  view.replaceChildren(el("div", { className: "tabs" }, tabs), sheet);
+  await open(Math.max(sheets.findIndex((s) => !s.isHidden), 0));
+}
+
 const MAX_TEXT = 500_000;
 /**
- * Shows a file inside the page. Files come from strangers, so each is shown only as an image, a PDF or plain text.
+ * Shows a file inside the page. Files come from strangers, so each is shown only as an image, a PDF, a table or plain text.
  * An HTML file is shown as its source and never runs.
  */
 async function openFile(a, url) {
@@ -375,6 +429,7 @@ async function openFile(a, url) {
       view.replaceChildren(el("pre", {}, text + (bytes.byteLength > MAX_TEXT ? "\n\nThe rest is not shown. Download the file to read all of it." : "")));
       return;
     }
+    if (kind === "sheet") return await showBook(view, bytes);
     const local = URL.createObjectURL(new Blob([bytes], { type: kind === "pdf" ? "application/pdf" : a.content_type }));
     viewer.addEventListener("close", () => URL.revokeObjectURL(local), { once: true });
     if (kind === "pdf") view.replaceChildren(el("iframe", { src: local, title: a.filename }));

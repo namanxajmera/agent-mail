@@ -1,6 +1,7 @@
 import mail from "./mail.html";
+import xlsx from "./xlsx.js?raw";
 
-// The sign-in and setup pages: one card, inline CSS and script, no external files. mail.html is the mail UI.
+// The sign-in and setup pages: one card, inline CSS and script, no external files. mail.html is the mail UI, and xlsx.js is part of its script.
 
 // Colors and sizes for every page. Dark mode follows the device setting.
 const TOKENS = `
@@ -184,7 +185,7 @@ load();`;
 /** The mail UI. Email HTML shows in a script-less frame that inherits this policy, so img-src must allow remote images. */
 export function mailPage(): Response {
   const nonce = crypto.randomUUID();
-  return html(mail.replace("/*TOKENS*/", TOKENS).replace("<script>", `<script nonce="${nonce}">`), nonce, "; img-src https: data: blob:; frame-src blob:");
+  return html(mail.replace("/*TOKENS*/", TOKENS).replace("<script>", `<script nonce="${nonce}">`).replace("/*XLSX*/", () => xlsx), nonce, "; img-src https: data: blob:; frame-src blob:");
 }
 
 export function escape(s: string): string {
