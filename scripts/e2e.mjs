@@ -125,12 +125,12 @@ async function deliver(to, from, subject, body, { type = "text/plain", dmarc = "
 }
 
 /** Connects an agent through OAuth as an MCP client does, approving with the passkey. */
-async function connect(name, { redirect = "http://localhost:9/callback", site } = {}) {
+async function connect(name, { redirect = "http://localhost:9/callback", site, isExisting } = {}) {
   const { client_id } = (await post("/register", { client_name: "Test", redirect_uris: [redirect] })).body;
   const verifier = randomBytes(32).toString("base64url");
   const query = `?${new URLSearchParams({ response_type: "code", client_id, redirect_uri: redirect, state: "s1",
     code_challenge: b64u(sha(verifier)), code_challenge_method: "S256" })}`;
-  const approved = await post("/authorize", { query, name, site, credential: await passkey() });
+  const approved = await post("/authorize", { query, name, site, isExisting, credential: await passkey() });
   if (!approved.body.redirectTo) return { error: approved.body.error };
   const back = new URL(approved.body.redirectTo).searchParams;
   const token = async (fields) => (await fetch(`${BASE}/token`, { method: "POST", body: new URLSearchParams({ client_id, ...fields }) })).json();
@@ -390,6 +390,24 @@ check("a private address stays with the owner", secret.forwardedTo === OWNER && 
 check("an agent cannot take a private address", !!(await tool("create_inbox", { username: "private", domain: SUPPORT }, A)).error);
 check("an address on another domain is refused", (await post("/api/inbox", { action: "assign", address: "x@elsewhere.example", agent: "" }, { cookie, origin: BASE })).status === 409);
 await act("inbox", { action: "close", address: rest });
+
+// A new agent takes over an address the owner has
+
+const mine = `mine@${MAIN}`, caughtOnly = `caught@${SUPPORT}`;
+await give(mine, "");
+await deliver(mine, "x@example.org", "Before the agent", "x");
+check("a new address cannot be one that exists", (await connect(mine)).error?.includes("already in use"));
+const M = (await connect(mine, { isExisting: true })).token;
+await deliver(mine, "x@example.org", "For the agent", "x");
+check("a new agent takes over an inbox only the owner had, without its older mail", (await inboxIds(M)).join() === mine
+  && (await tool("list_messages", { inboxId: mine }, M)).messages.map((m) => m.subject).join() === "For the agent");
+check("an inbox another agent has cannot be taken over", (await connect(mine, { isExisting: true })).error?.includes("already in use")
+  && (await inboxIds(M)).join() === mine);
+await deliver(caughtOnly, "x@example.org", "Forwarded", "x");
+check("a new agent takes over an address that was only forwarded", (await inboxIds((await connect(caughtOnly, { isExisting: true })).token)).join() === caughtOnly);
+await give(`mine@${SUPPORT}`, "");
+check("a name in use does not hand out the other agent's mail", (await inboxIds((await connect(`mine@${SUPPORT}`, { isExisting: true })).token)).join() === `mine@${SUPPORT}`
+  && (await ui("agents")).some((a) => a.name === "mine-2"));
 
 // A support inbox: every outside email is held, every time
 

@@ -38,6 +38,8 @@ export interface SignIn {
   /** The agent's name. A new agent also gets the inbox name@domain. */
   name: string;
   domain: string;
+  /** The owner chose an address that exists and that no agent has. A new agent takes it over. */
+  isExisting: boolean;
   codeHash: string;
   /** The code goes to a website, so the owner must have opened the connect window. */
   needsWindow: boolean;
@@ -64,18 +66,23 @@ export function getClient(sql: SqlStorage, clientId: string): { clientName: stri
 
 /**
  * Records an approved sign-in and its one-time code. A new name creates the agent, its first inbox and its access to
- * that domain. Changes nothing when a new agent's address already belongs to another agent ("taken"), or when the sign-in
- * needs the connect window and it is not open ("closed"). One window allows one connection.
+ * that domain. With isExisting, a new agent always gets that inbox, under another name if the name is in use.
+ * Changes nothing when the address is not free ("taken"), or when the sign-in needs the connect window and it is not
+ * open ("closed"). One window allows one connection.
  */
 export function approveSignIn(sql: SqlStorage, s: SignIn): "ok" | "taken" | "closed" {
   if (s.needsWindow && !sql.exec("SELECT 1 FROM connect_window WHERE expires_at > ?", now()).toArray().length) return "closed";
-  let agentId = sql.exec("SELECT agent_id FROM account WHERE name = ?", s.name).toArray()[0]?.agent_id;
+  const agentNamed = (n: string) => sql.exec("SELECT agent_id FROM account WHERE name = ?", n).toArray()[0]?.agent_id;
+  let name = s.name;
+  if (s.isExisting) for (let i = 2; agentNamed(name); i++) name = `${s.name.slice(0, 60)}-${i}`;
+  let agentId = agentNamed(name);
   if (!agentId) {
     const inboxId = `${s.name}@${s.domain}`;
-    if (sql.exec("SELECT 1 FROM inbox WHERE inbox_id = ?", inboxId).toArray().length) return "taken";
+    const inbox = sql.exec("SELECT owner FROM inbox WHERE inbox_id = ?", inboxId).toArray()[0];
+    if (inbox && (inbox.owner || !s.isExisting)) return "taken";
     agentId = crypto.randomUUID();
-    sql.exec("INSERT INTO account (agent_id, name, created_at) VALUES (?, ?, ?)", agentId, s.name, now());
-    sql.exec("INSERT INTO inbox (inbox_id, display_name, created_at, owner) VALUES (?, ?, ?, ?)", inboxId, s.name, now(), agentId);
+    sql.exec("INSERT INTO account (agent_id, name, created_at) VALUES (?, ?, ?)", agentId, name, now());
+    sql.exec("INSERT INTO inbox (inbox_id, display_name, created_at, owner) VALUES (?, ?, ?, ?) ON CONFLICT (inbox_id) DO UPDATE SET owner = excluded.owner", inboxId, name, now(), agentId);
     sql.exec("INSERT OR IGNORE INTO domain_access (agent_id, domain, created_at) VALUES (?, ?, ?)", agentId, s.domain, now());
   }
   if (s.needsWindow) sql.exec("DELETE FROM connect_window");
@@ -85,7 +92,7 @@ export function approveSignIn(sql: SqlStorage, s: SignIn): "ok" | "taken" | "clo
   sql.exec(
     `INSERT INTO oauth_request (request_id, client_id, redirect_uri, code_challenge, agent_name, approval_hash, status, agent_id, code_hash, expires_at)
      VALUES (?1, ?2, ?3, ?4, ?5, ?1, 'issued', ?6, ?7, ?8)`,
-    requestId, s.clientId, s.redirectUri, s.codeChallenge, s.name, agentId, s.codeHash, iso(CODE_TTL_MS));
+    requestId, s.clientId, s.redirectUri, s.codeChallenge, name, agentId, s.codeHash, iso(CODE_TTL_MS));
   return "ok";
 }
 

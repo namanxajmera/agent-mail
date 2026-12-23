@@ -88,10 +88,10 @@ async function approveSignIn(request: Request, env: Env): Promise<Response> {
   // therefore given only right after the owner asked for a connection in the UI. A code for localhost stays on this computer.
   const approved = await env.POST_OFFICE.getByName("mail").approveSignIn({
     needsWindow: !LOOPBACK.has(new URL(p.redirect_uri).hostname),
-    clientId: p.client_id, redirectUri: p.redirect_uri, codeChallenge: p.code_challenge, name, domain, codeHash: await sha256(code),
+    clientId: p.client_id, redirectUri: p.redirect_uri, codeChallenge: p.code_challenge, name, domain, isExisting: body.isExisting === true, codeHash: await sha256(code),
   });
   if (approved === "closed") return json({ error: "Open Agents in your mail, press Connect an app, then approve here again" }, 409);
-  if (approved === "taken") return json({ error: `${name}@${domain} is already in use. Choose another name, or close that inbox in your mail first.` }, 409);
+  if (approved === "taken") return json({ error: `${name}@${domain} is already in use. Reload this page to see which inboxes are free.` }, 409);
   const back = new URL(p.redirect_uri);
   back.searchParams.set("code", code);
   if (p.state) back.searchParams.set("state", p.state);

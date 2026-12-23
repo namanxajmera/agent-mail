@@ -31,7 +31,8 @@ form{display:grid;gap:8px;margin-top:20px}
 label{font-weight:500}
 input,select,button{height:38px}
 fieldset,#signin,#new{display:grid;gap:8px;border:0;padding:0;margin:0;min-width:0}
-.address{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center}
+#new>div{display:grid;gap:8px}
+#new .address{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center}
 .address input,.address select{width:100%;min-width:0}
 #result{color:var(--muted)}
 #result b{display:block;color:var(--text);font-weight:500}
@@ -123,9 +124,11 @@ export function authorizePage(clientName: string, redirectHost: string, confirmS
      <form><div id="signin"><button type="button" class="primary" style="width:100%">Sign in to choose an agent</button></div>
        <fieldset hidden disabled>
        <label for="agent">Agent</label><select id="agent" name="agent" required></select>
-       <div id="new" hidden><label for="name">Address</label><div class="address">
+       <div id="new" hidden>
+         <div id="pick"><label for="inbox">Inbox</label><select id="inbox" name="inbox" required></select></div>
+         <div id="typed"><label for="name">New address</label><div class="address">
          <input id="name" name="name" required autocomplete="off" autocapitalize="none" placeholder="researcher"><span>@</span>
-         <select id="domain" name="domain" aria-label="Domain"></select></div></div>
+         <select id="domain" name="domain" aria-label="Domain"></select></div></div></div>
        <div id="result" role="status"></div>
        ${confirmSite ? `<label class="warn" for="site">This site is not a known AI app. Type ${escape(confirmSite)} to confirm.</label>
        <input id="site" name="site" required autocomplete="off" autocapitalize="none">` : ""}
@@ -134,7 +137,7 @@ export function authorizePage(clientName: string, redirectHost: string, confirmS
 
 const AUTHORIZE_SCRIPT = `
 const $ = (id) => document.getElementById(id), fields = document.querySelector("fieldset"), NEW = "@new";
-let agents = [];
+let agents = [], unused = [];
 const get = async (path) => { const res = await fetch("/api/" + path); return res.ok ? res.json() : null; };
 async function load() {
   const [found, overview] = await Promise.all([get("agents"), get("overview")]);
@@ -142,19 +145,28 @@ async function load() {
   agents = found;
   $("agent").replaceChildren(new Option("Choose", ""), ...agents.map((a) => new Option(a.name + " (" + domainsOf(a).join(", ") + ")", a.name)), new Option("New agent", NEW));
   $("domain").replaceChildren(...overview.domains.map((d) => new Option(d, d)));
+  // Addresses no agent has, open inboxes first. A "*" inbox cannot send, so it cannot be an agent's first one.
+  unused = overview.mailboxes.filter((m) => !m.agent && !m.address.startsWith("*")).sort((a, b) => b.isOpen - a.isOpen).map((m) => m.address);
+  $("inbox").replaceChildren(...(unused.length ? [new Option("Choose", ""), ...unused.map((a) => new Option(a, a))] : []), new Option("New address", NEW));
   $("signin").hidden = true;
   fields.hidden = fields.disabled = false;
   describe();
 }
 const domainsOf = (a) => [...new Set(a.inboxes.map((i) => i.split("@")[1]))];
 const address = () => $("name").value.trim().toLowerCase() + "@" + $("domain").value;
-/** Says which inboxes the client gets. A name that exists reconnects that agent, whatever the domain says. */
+/** The existing address a new agent takes over, picked or typed, or undefined. */
+const takenOver = () => unused.find((a) => a === ($("inbox").value === NEW ? address() : $("inbox").value));
+/** Says which inboxes the client gets. A typed name that exists reconnects that agent, whatever the domain says. */
 function describe() {
-  const isNew = $("agent").value === NEW, typed = $("name").value.trim().toLowerCase();
-  $("new").hidden = $("name").disabled = !isNew;
-  const known = agents.find((a) => a.name === (isNew ? typed : $("agent").value));
-  const lines = known ? known.inboxes : isNew && typed ? [address()] : [];
-  const intro = !lines.length ? "" : (known ? (isNew ? "This agent exists already. " : "") + "It can read and send all mail of:" : "It gets this new inbox and can read and send its mail:");
+  const isNew = $("agent").value === NEW, isTyped = isNew && $("inbox").value === NEW, typed = isTyped ? $("name").value.trim().toLowerCase() : "";
+  $("new").hidden = $("inbox").disabled = !isNew;
+  $("pick").hidden = !unused.length;
+  $("typed").hidden = $("name").disabled = !isTyped;
+  const existing = isNew ? takenOver() : undefined;
+  const known = existing ? undefined : agents.find((a) => a.name === (isNew ? typed : $("agent").value));
+  const lines = known ? known.inboxes : existing ? [existing] : typed ? [address()] : [];
+  const intro = !lines.length ? "" : (known ? (isNew ? "This agent exists already. " : "") + "It can read and send all mail of:"
+    : existing ? "It gets this existing inbox. It can send from it and read its mail, except mail that came while only you had it:" : "It gets this new inbox and can read and send its mail:");
   $("result").replaceChildren(intro, ...lines.map((line) => Object.assign(document.createElement("b"), { textContent: line.replace(/^\\*@/, "any other address @ ") })));
 }
 document.querySelector("form").addEventListener("input", describe);
@@ -163,7 +175,8 @@ $("signin").firstChild.onclick = async () => {
   try { await post("/login", { credential: await usePasskey() }); await load(); } catch (err) { $("status").textContent = err.message; }
 };
 run(async ({ agent, site }) => {
-  const { redirectTo } = await post("/authorize", { name: agent === NEW ? address() : agent, site, query: location.search, credential: await usePasskey() });
+  const existing = agent === NEW ? takenOver() : undefined;
+  const { redirectTo } = await post("/authorize", { name: existing ?? (agent === NEW ? address() : agent), isExisting: !!existing, site, query: location.search, credential: await usePasskey() });
   location.assign(redirectTo);
 });
 load();`;
