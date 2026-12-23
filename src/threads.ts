@@ -7,6 +7,9 @@ import type { NewMessage } from "./types";
 
 export type Reply = Pick<NewMessage, "message_id" | "inbox_id" | "from" | "to" | "subject" | "labels" | "in_reply_to" | "references" | "sender_auth"> & { timestamp: string };
 
+/** Raise this when the rules below change, so that stored mail is joined again. */
+export const RULES = 2;
+
 const REPLY_PREFIX = /^\s*((re|aw|sv|antw)(\[\d+\])?\s*:\s*)+/i;
 /** A reply without a link to the conversation joins it only this long after the last email with that person. */
 const WINDOW_MS = 30 * 24 * 3600_000;
@@ -28,7 +31,8 @@ export function conversationOf(sql: SqlStorage, m: Reply): string | null {
 
 /**
  * Newsletters and receipts repeat a subject, so only a "Re:" counts, and only with the same person. A sender must be
- * verified, or a forged one could slip into a conversation.
+ * verified, or a forged one could slip into a conversation. An email sent from here also joins one with an unverified
+ * sender, because the reply was meant for it, but a verified one with the same subject and address goes first.
  */
 export function threadBySubject(sql: SqlStorage, m: Reply): string | null {
   const subject = m.subject.replace(REPLY_PREFIX, "").trim();
@@ -39,13 +43,17 @@ export function threadBySubject(sql: SqlStorage, m: Reply): string | null {
     `SELECT thread_id, subject, labels, from_addr, to_addrs, cc_addrs, sender_auth FROM message
      WHERE inbox_id IN (?, ?) AND timestamp BETWEEN ? AND ? AND message_id != ? AND substr(subject, -length(?6)) = ?6 ORDER BY timestamp DESC`,
     ...bothParts(m.inbox_id), new Date(Date.parse(m.timestamp) - WINDOW_MS).toISOString(), m.timestamp, m.message_id, subject);
+  let unverified: string | null = null;
   for (const e of earlier) {
     if (String(e.subject).replace(REPLY_PREFIX, "").trim() !== subject) continue;
-    const others: string[] = isSent(JSON.parse(String(e.labels))) ? [...JSON.parse(String(e.to_addrs)), ...JSON.parse(String(e.cc_addrs))]
-      : isVerified(e.sender_auth) ? [String(e.from_addr)] : [];
-    if (others.some((a) => people.has(normalizeAddress(a)))) return String(e.thread_id);
+    const wasSent = isSent(JSON.parse(String(e.labels)));
+    // Someone in CC can answer an email, but a new one to them does not go on with an email to somebody else.
+    const others: string[] = wasSent ? [...JSON.parse(String(e.to_addrs)), ...(isSent(m.labels) ? [] : JSON.parse(String(e.cc_addrs)))] : [String(e.from_addr)];
+    if (!others.some((a) => people.has(normalizeAddress(a)))) continue;
+    if (wasSent || isVerified(e.sender_auth)) return String(e.thread_id);
+    if (isSent(m.labels)) unverified ??= String(e.thread_id);
   }
-  return null;
+  return unverified;
 }
 
 const isSent = (labels: string[]) => labels.includes("sent");

@@ -72,7 +72,7 @@ nav footer{margin-top:auto;padding-top:16px}
 .sub{color:var(--muted);margin:4px 0 0}
 #back{display:none}
 .msg{border-top:1px solid var(--line);padding:18px 0}
-.page>h2+.msg,.sub+.msg{margin-top:18px}
+.page>h2+.msg,.sub+.msg,.sub+.event{margin-top:18px}
 .msg>header{display:grid;grid-template-columns:32px minmax(0,1fr) auto;column-gap:12px;align-items:center}
 .face{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:var(--select);font-weight:600;font-size:13px;grid-row:span 2;align-self:start}
 .msg .from{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -261,6 +261,9 @@ const filter = { q: "", label: "" };
 let shownScope = "";
 let offset = 0;
 
+/** A conversation's title: the subject of its first email. That one can be a reply too, when the email it answers is not here. */
+const titleOf = (subject) => subject.replace(/^\s*((re|aw|sv|antw|fwd?|wg)(\[\d+\])?\s*:\s*)+/i, "") || "(no subject)";
+
 function row({ href, id, who, prefix, count, meta, title, snippet, tip }) {
   const node = el("a", { className: "row", href, title: tip ?? "" }, el("span", { className: "who" }, el("span", {}, prefix && el("em", {}, prefix + " "), who), count > 1 && el("small", { title: count + " emails" }, count)),
     el("span", { className: "meta" }, meta), el("span", { className: snippet === undefined ? "snippet" : "title" }, title), snippet === undefined ? null : el("span", { className: "meta" }, tip ? shortName(tip) : ""),
@@ -302,7 +305,7 @@ async function loadMail(route, isRestart) {
     const node = row({
       id: m.inbox_id + "/" + m.thread_id, href: link(route.view, route.arg, m.inbox_id, m.thread_id),
       prefix: isSent ? "To" : "", who: isSent ? [m.to, m.cc, m.bcc].find((l) => l?.length)?.map(nameOf).join(", ") : nameOf(m.from),
-      meta: [m.has_files && icon("clip"), " " + shortDate(m.timestamp)], title: m.subject || "(no subject)", count: m.count,
+      meta: [m.has_files && icon("clip"), " " + shortDate(m.timestamp)], title: titleOf(m.title), count: m.count,
       snippet: m.preview, tip: route.view === "inbox" ? undefined : bareId(m.inbox_id),
     });
     const divider = label !== day ? el("div", { className: "day" }, label) : null;
@@ -493,7 +496,7 @@ async function openThread({ open, thread }) {
   if (!messages.length) return empty("This conversation no longer exists.");
   const isNotice = (m) => m.labels.includes("notice"), mail = messages.filter((m) => !isNotice(m));
   if (!mail.length) mail.push(...messages);
-  return pageOf(mail[0].subject || "(no subject)", plain(open), messages.map((m) => mail.includes(m) ? message(m, m === mail.at(-1)) : event(m)));
+  return pageOf(titleOf(mail[0].subject), plain(open), messages.map((m) => mail.includes(m) ? message(m, m === mail.at(-1)) : event(m)));
 }
 
 /** A button that calls the API, says what happened and redraws. */
