@@ -83,8 +83,16 @@ async function call(path, body) {
   return data;
 }
 
-const US = { "America/Los_Angeles": "Pacific (Los Angeles)", "America/Denver": "Mountain (Denver)", "America/Chicago": "Central (Chicago)", "America/New_York": "Eastern (New York)" };
-let zone = Intl.DateTimeFormat().resolvedOptions().timeZone || state.timeZone;
+const US = { "America/Los_Angeles": "Pacific (Los Angeles)", "America/Denver": "Mountain (Denver)", "America/Phoenix": "Arizona (Phoenix)", "America/Chicago": "Central (Chicago)", "America/New_York": "Eastern (New York)",
+  "America/Anchorage": "Alaska (Anchorage)", "Pacific/Honolulu": "Hawaii (Honolulu)" };
+/** The visitor's zone, as the listed one with the same clock in winter and summer: Detroit is Eastern. A zone abroad stays as it is, or its times would be wrong. */
+function homeZone() {
+  const own = Intl.DateTimeFormat().resolvedOptions().timeZone || state.timeZone;
+  const clocks = (timeZone) => [0, 6].map((month) => new Date(Date.UTC(new Date().getFullYear(), month, 15)).toLocaleString("en-US", { timeZone })).join();
+  return US[own] ? own : Object.keys(US).find((z) => clocks(z) === clocks(own)) ?? own;
+}
+const home = homeZone();
+let zone = home;
 const show = (at, options) => new Intl.DateTimeFormat("en-US", { timeZone: zone, ...options }).format(new Date(at));
 const time = (at) => show(at, { timeStyle: "short" });
 const dayOf = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
@@ -134,7 +142,6 @@ function pick(error = "") {
   cells[0].style.gridColumnStart = first.getUTCDay() + 1;
   const today = slots.filter((s) => dayOf(s) === day);
   const option = (z) => el("option", { value: z, selected: z === zone }, US[z] ?? z.replaceAll("_", " "));
-  const others = [...new Set([zone, state.timeZone, ...Intl.supportedValuesOf("timeZone")])].filter((z) => !US[z]).sort();
   main.replaceChildren(...heading(), status, el("div", { id: "pick" },
     el("div", {}, el("div", { className: "month" }, el("h2", {}, first.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" })), turn(-1, "Previous month", "‹"), turn(1, "Next month", "›")),
       el("div", { className: "days" }, ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => el("small", { ariaHidden: "true" }, d)), cells),
@@ -145,7 +152,7 @@ function pick(error = "") {
         month = day.slice(0, 7);
         pick();
         main.querySelector(".zone select").focus();
-      } }, el("optgroup", { label: "United States" }, Object.keys(US).map(option)), el("optgroup", { label: "All time zones" }, others.map(option))))),
+      } }, [...new Set([...Object.keys(US), home])].map(option)))),
     el("div", {}, el("h2", { id: "day" }, long(today[0])), el("div", { id: "times" }, today.map((s) => el("button", { type: "button", onclick: () => details(s) }, time(s)))))));
 }
 
