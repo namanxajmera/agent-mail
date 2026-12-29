@@ -5,8 +5,7 @@
 <meta name="robots" content="noindex">
 <title>/*TITLE*/</title>
 <style>
-/* --bg, --ink, --accent and --on-accent come from the calendar's colors. */
-:root{/*COLORS*/;--muted:color-mix(in srgb,var(--ink) 68%,var(--bg));--line:color-mix(in srgb,var(--ink) 16%,var(--bg));--tint:color-mix(in srgb,var(--accent) 10%,var(--bg))}
+:root{--bg:#f7f5f0;--ink:#1a1a18;--accent:#1a1a18;--on-accent:#fff;--muted:color-mix(in srgb,var(--ink) 68%,var(--bg));--line:color-mix(in srgb,var(--ink) 16%,var(--bg));--tint:color-mix(in srgb,var(--accent) 10%,var(--bg))}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
@@ -84,13 +83,14 @@ async function call(path, body) {
   return data;
 }
 
+const US = { "America/Los_Angeles": "Pacific (Los Angeles)", "America/Denver": "Mountain (Denver)", "America/Chicago": "Central (Chicago)", "America/New_York": "Eastern (New York)" };
 let zone = Intl.DateTimeFormat().resolvedOptions().timeZone || state.timeZone;
 const show = (at, options) => new Intl.DateTimeFormat("en-US", { timeZone: zone, ...options }).format(new Date(at));
 const time = (at) => show(at, { timeStyle: "short" });
 const dayOf = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
 const long = (at) => show(at, { weekday: "long", month: "long", day: "numeric" });
 const range = ({ startsAt, endsAt }) => `${long(startsAt)}, ${time(startsAt)} to ${time(endsAt)}`;
-const zoneName = () => zone.replaceAll("_", " ");
+const zoneName = () => US[zone] ?? zone.replaceAll("_", " ");
 const status = el("p", { id: "status", role: "alert" });
 const heading = () => [el("h1", {}, state.title), el("p", { className: "sub" }, state.minutes + " minutes")];
 
@@ -133,7 +133,8 @@ function pick(error = "") {
   });
   cells[0].style.gridColumnStart = first.getUTCDay() + 1;
   const today = slots.filter((s) => dayOf(s) === day);
-  const zones = [...new Set([zone, state.timeZone, ...Intl.supportedValuesOf("timeZone")])].sort();
+  const option = (z) => el("option", { value: z, selected: z === zone }, US[z] ?? z.replaceAll("_", " "));
+  const others = [...new Set([zone, state.timeZone, ...Intl.supportedValuesOf("timeZone")])].filter((z) => !US[z]).sort();
   main.replaceChildren(...heading(), status, el("div", { id: "pick" },
     el("div", {}, el("div", { className: "month" }, el("h2", {}, first.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" })), turn(-1, "Previous month", "‹"), turn(1, "Next month", "›")),
       el("div", { className: "days" }, ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => el("small", { ariaHidden: "true" }, d)), cells),
@@ -144,7 +145,7 @@ function pick(error = "") {
         month = day.slice(0, 7);
         pick();
         main.querySelector(".zone select").focus();
-      } }, zones.map((z) => el("option", { value: z, selected: z === zone }, z.replaceAll("_", " ")))))),
+      } }, el("optgroup", { label: "United States" }, Object.keys(US).map(option)), el("optgroup", { label: "All time zones" }, others.map(option))))),
     el("div", {}, el("h2", { id: "day" }, long(today[0])), el("div", { id: "times" }, today.map((s) => el("button", { type: "button", onclick: () => details(s) }, time(s)))))));
 }
 

@@ -24,7 +24,11 @@ const HISTORY_DAYS = 180;
 export type Guest = Pick<Booking, "name" | "email" | "notes" | "timeZone">;
 
 export function calendars(sql: SqlStorage): Calendar[] {
-  return sql.exec("SELECT settings FROM calendar").toArray().map((r) => JSON.parse(String(r.settings)));
+  return sql.exec("SELECT settings FROM calendar").toArray().map((r) => {
+    const c = JSON.parse(String(r.settings));
+    // The first version kept one block for each day, or null.
+    return { ...c, hours: c.hours.map((day: null | string[] | string[][]) => (!day ? [] : typeof day[0] === "string" ? [day] : day)) };
+  });
 }
 
 export function calendarOf(sql: SqlStorage, domain: string): Calendar | null {

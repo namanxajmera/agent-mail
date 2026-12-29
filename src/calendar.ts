@@ -9,8 +9,8 @@ export interface Calendar {
   title: string;
   minutes: number;
   timeZone: string;
-  /** From and until for each weekday, as "HH:MM" in timeZone. Sunday first. null: closed that day. */
-  hours: (string[] | null)[];
+  /** The open blocks of each weekday, as [from, until] in "HH:MM" and timeZone. Sunday first. No blocks: closed that day. */
+  hours: string[][][];
   /** The inbox that sends the confirmations and gets the replies. */
   inboxId: string;
   /** Where the call happens, e.g. a video link. Only someone who booked sees it. */
@@ -18,8 +18,6 @@ export interface Calendar {
   /** No booking starts sooner than this. */
   noticeHours: number;
   daysAhead: number;
-  background: string;
-  accent: string;
 }
 
 export interface Booking {
@@ -72,12 +70,13 @@ export function freeSlots(c: Calendar, busy: Busy[], now = Date.now()): string[]
   const today = Math.floor(clockAt(now, c.timeZone) / (24 * HOUR_MS)) * 24 * HOUR_MS;
   const slots: string[] = [];
   for (let n = 0; n <= c.daysAhead; n++) {
-    const day = today + n * 24 * HOUR_MS, open = c.hours[new Date(day).getUTCDay()];
-    if (!open) continue;
-    const [from, until] = open.map((time) => momentOf(day + minutesOf(time) * 60_000, c.timeZone));
-    for (let start = from; start + length <= until; start += step) {
-      if (start < now + c.noticeHours * HOUR_MS || taken.some(([s, e]) => s < start + length && e > start)) continue;
-      slots.push(new Date(start).toISOString());
+    const day = today + n * 24 * HOUR_MS;
+    for (const block of c.hours[new Date(day).getUTCDay()]) {
+      const [from, until] = block.map((time) => momentOf(day + minutesOf(time) * 60_000, c.timeZone));
+      for (let start = from; start + length <= until; start += step) {
+        if (start < now + c.noticeHours * HOUR_MS || taken.some(([s, e]) => s < start + length && e > start)) continue;
+        slots.push(new Date(start).toISOString());
+      }
     }
   }
   return slots;

@@ -139,6 +139,8 @@ async function emailGuest(env: Env, c: Calendar, b: Booking, subject: string, op
 const ownerFile = (b: Booking, c: Calendar) => ({ filename: "call.ics", type: "text/calendar; charset=utf-8", text: calendarFile(b, c, `${c.title}: ${b.name}`) });
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MAX_BLOCKS = 6;
 const LENGTHS = [15, 20, 30, 45, 60, 90];
 
 /** Checks and saves the owner's settings for a domain's booking page. */
@@ -154,16 +156,18 @@ export async function saveCalendar(env: Env, input: Record<string, any>): Promis
   need(LENGTHS.includes(input.minutes), `The length must be ${LENGTHS.join(", ")} minutes.`);
   need(!!text("timeZone") && isTimeZone(text("timeZone")), "Choose a time zone.");
   const isTime = (t: unknown) => typeof t === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
-  const hours = Array.isArray(input.hours) ? input.hours : [];
-  need(hours.length === 7 && hours.every((h) => h === null || (Array.isArray(h) && h.length === 2 && h.every(isTime) && h[0] < h[1])), "On each open day, the end must be after the start.");
-  need(hours.some(Boolean), "Open at least one day.");
+  const isBlock = (b: unknown) => Array.isArray(b) && b.length === 2 && b.every(isTime) && b[0] < b[1];
+  need(Array.isArray(input.hours) && input.hours.length === 7 && input.hours.every((day: unknown) => Array.isArray(day) && day.length <= MAX_BLOCKS && day.every(isBlock)),
+    `In each block of hours, the end must be after the start. A day can have ${MAX_BLOCKS} blocks.`);
+  const hours = (input.hours as string[][][]).map((day) => [...day].sort((a, b) => a[0].localeCompare(b[0])));
+  hours.forEach((day, n) => need(day.every((b, i) => !i || day[i - 1][1] <= b[0]), `The hours on ${DAYS[n]} overlap.`));
+  need(hours.some((day) => day.length), "Open at least one day.");
   need(whole("noticeHours", 0, 168) && whole("daysAhead", 1, 90), "Use at most 168 hours of notice, and 1 to 90 days ahead.");
   need(text("place").length <= 500, "The place is too long.");
-  need([input.background, input.accent].every((c) => /^#[0-9a-f]{6}$/i.test(String(c))), "Choose both colors.");
   need(typeof input.isOpen === "boolean", "Say whether the page is on.");
   await office.saveCalendar({
     domain, inboxId, isOpen: input.isOpen, name: text("name"), title: text("title"), minutes: input.minutes, timeZone: text("timeZone"), hours,
-    place: text("place"), noticeHours: input.noticeHours, daysAhead: input.daysAhead, background: input.background, accent: input.accent,
+    place: text("place"), noticeHours: input.noticeHours, daysAhead: input.daysAhead,
   });
 }
 

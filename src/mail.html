@@ -129,12 +129,21 @@ dialog header a{padding:4px 6px;font-weight:500;white-space:nowrap}
 dl{display:grid;grid-template-columns:88px minmax(0,1fr);gap:7px 12px;margin:20px 0;overflow-wrap:anywhere}
 dt{color:var(--muted)}
 dd{margin:0}
-.hours{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:6px 10px;align-items:center;max-width:440px}
-.hours input[type=time]{width:100%;min-width:0}
+.hours{display:grid;grid-template-columns:76px minmax(0,1fr) auto;grid-auto-flow:row dense;gap:10px 8px;align-items:start;max-width:440px}
+.hours>b{font-weight:500}
+.hours>button{grid-column:3}
+.hours>div{grid-column:2}
+.hours>:is(b,button),.hours small{line-height:24px;padding-block:5px}
+.hours>button,.blocks button{font-size:18px;line-height:24px}
+.blocks{display:grid;gap:6px}
+.blocks>div{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) auto;gap:8px;align-items:center}
+.blocks input{width:100%;min-width:0}
+.hours small{display:block}
+.page:has(.hours) :is(.field,.pair){max-width:440px}
+.copy{margin:8px 0 0 -6px}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:340px}
 .pair .field{min-width:0}
 .page:has(.hours) .field :is(input,select){width:100%;min-width:0}
-.field input[type=color]{height:33px;padding:3px}
 .month{display:flex;align-items:center;gap:6px;margin-bottom:12px}
 .month h2{flex:1;margin:0;font-size:20px;font-weight:600;letter-spacing:-.012em}
 .grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:solid var(--line);border-width:1px 0 0 1px}
@@ -163,6 +172,9 @@ dd{margin:0}
   body:not(.open) #reader,body.open #list{display:none}
   .page{padding:16px 16px 48px}
   dialog{width:100vw;height:100dvh;border-radius:0}
+  .hours{grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
+  .hours>button{grid-column:2}
+  .hours>div{grid-column:1/-1;margin-bottom:8px}
   .search kbd{display:none}
   .search input{font-size:16px}
 }
@@ -568,33 +580,53 @@ const views = {
         el("div", { className: "decide" }, action("Remove", "", "block", { action: "remove", id: b.blockId }, "This time is free again"))) })),
     ].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 
+    // The usual ones only. A saved zone, or the one this computer is in, is added when it is another.
+    const ZONES = { "America/Los_Angeles": "Pacific (Los Angeles)", "America/Denver": "Mountain (Denver)", "America/Chicago": "Central (Chicago)", "America/New_York": "Eastern (New York)" };
+    const zones = (saved) => [...new Set([...Object.keys(ZONES), saved, Intl.DateTimeFormat().resolvedOptions().timeZone])].map((z) => [z, ZONES[z] ?? z.replaceAll("_", " ")]);
     const settings = ({ domain, url, settings: s, inboxes }) => () => {
       if (!inboxes.length) return pageOf(domain, null, el("p", { className: "text" }, "The booking page sends its emails from an inbox. ", el("a", { href: link("inboxes", "", "new") }, `Create one on ${domain}`), " first."));
-      const c = s ?? { isOpen: true, name: domain, title: "Intro call", minutes: 30, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, hours: [null, ...Array(5).fill(["09:00", "17:00"]), null],
-        inboxId: inboxes[0], place: "", noticeHours: 12, daysAhead: 30, background: "#ffffff", accent: "#1c1c1a" };
+      const c = s ?? { isOpen: true, name: domain, title: "Intro call", minutes: 30, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, hours: [[], ...Array(5).fill([["09:00", "17:00"]]), []],
+        inboxId: inboxes[0], place: "", noticeHours: 12, daysAhead: 30 };
       const input = (id, props) => el("input", { id, autocomplete: "off", ...props });
       const select = (id, options, current) => el("select", { id }, options.map(([value, label]) => el("option", { value, selected: value === current }, label)));
       const isOpen = input("is-open", { type: "checkbox", checked: c.isOpen });
       const f = {
         name: input("name", { value: c.name, maxLength: 60 }), title: input("title", { value: c.title, maxLength: 80 }), place: input("place", { value: c.place, maxLength: 500, placeholder: "https://" }),
-        inboxId: select("inbox", inboxes.map((i) => [i, i]), c.inboxId), timeZone: select("zone", [...new Set([c.timeZone, ...Intl.supportedValuesOf("timeZone")])].sort().map((z) => [z, z.replaceAll("_", " ")]), c.timeZone),
+        inboxId: select("inbox", inboxes.map((i) => [i, i]), c.inboxId), timeZone: select("zone", zones(c.timeZone), c.timeZone),
         minutes: select("minutes", [15, 20, 30, 45, 60, 90].map((n) => [n, n + " minutes"]), c.minutes), noticeHours: input("notice", { type: "number", min: 0, max: 168, value: c.noticeHours }),
-        daysAhead: input("ahead", { type: "number", min: 1, max: 90, value: c.daysAhead }), background: input("background", { type: "color", value: c.background }), accent: input("accent", { type: "color", value: c.accent }),
+        daysAhead: input("ahead", { type: "number", min: 1, max: 90, value: c.daysAhead }),
       };
-      const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((label, n) => {
-        const [from, until] = [0, 1].map((i) => el("input", { type: "time", value: (c.hours[n] ?? ["09:00", "17:00"])[i], disabled: !c.hours[n], ariaLabel: label + (i ? " until" : " from") }));
-        const on = el("input", { type: "checkbox", checked: !!c.hours[n], onchange: () => { from.disabled = until.disabled = !on.checked; } });
-        return { nodes: [el("label", {}, on, " " + label), from, "to", until], read: () => on.checked ? [from.value, until.value] : null };
-      });
+      const day = (label, blocks) => {
+        const list = el("div", { className: "blocks" });
+        const add = ([from, until]) => {
+          const [start, end] = [from, until].map((value, i) => el("input", { type: "time", value, ariaLabel: label + (i ? " until" : " from") }));
+          const row = el("div", {}, start, "to", end, el("button", { className: "quiet", ariaLabel: "Remove these hours on " + label, title: "Remove", onclick: () => { row.remove(); mark(); } }, "×"));
+          list.append(row);
+          mark();
+        };
+        const read = () => [...list.children].map((row) => [...row.querySelectorAll("input")].map((i) => i.value));
+        const closed = el("small", {}, "Closed"), mark = () => { closed.hidden = !!list.children.length; };
+        /** Another block starts an hour after the last one ends. */
+        const next = () => {
+          const last = read().map(([, until]) => until).sort().pop();
+          if (!last) return ["09:00", "17:00"];
+          const at = (hours) => { const h = Number(last.slice(0, 2)) + hours; return h > 23 ? "23:59" : String(h).padStart(2, "0") + last.slice(2); };
+          return [at(1), at(3)];
+        };
+        const set = (all) => { list.replaceChildren(); all.forEach(add); mark(); };
+        set(blocks);
+        return { set, read, nodes: [el("b", {}, label), el("button", { className: "quiet", ariaLabel: "Add hours on " + label, title: "Add hours", onclick: () => add(next()) }, "+"), el("div", {}, closed, list)] };
+      };
+      const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((label, n) => day(label, c.hours[n]));
       return pageOf(domain, s?.isOpen ? el("a", { href: url, target: "_blank", rel: "noopener" }, url.replace("https://", "")) : "The booking page is off.",
         el("p", { className: "check" }, el("label", {}, isOpen, " Take bookings on this page")),
         field("Name on the page", f.name, "Your name or your company's. Visitors see it, also as the sender of the emails."), field("Title", f.title),
         el("div", { className: "pair" }, field("Length", f.minutes), field("Your time zone", f.timeZone)),
         el("p", { className: "label" }, "Hours"), el("div", { className: "hours" }, [1, 2, 3, 4, 5, 6, 0].flatMap((n) => days[n].nodes)),
+        el("button", { className: "quiet copy", onclick: () => { const monday = days[1].read(); for (const n of [2, 3, 4, 5]) days[n].set(monday); } }, "Copy Monday to Tuesday through Friday"),
         field("Where", f.place, "A video link or a phone number. Only people who booked get it."),
         field("Send emails from", f.inboxId, "Visitors get a confirmation, and a reminder an hour before the call, without your approval. Replies arrive in this inbox."),
         el("div", { className: "pair" }, field("Hours of notice", f.noticeHours), field("Days ahead", f.daysAhead)),
-        el("div", { className: "pair" }, field("Background", f.background), field("Buttons", f.accent)),
         el("div", { className: "decide" }, action("Save", "primary", "calendar", () => ({ domain, isOpen: isOpen.checked, hours: days.map((d) => d.read()),
           ...Object.fromEntries(Object.entries(f).map(([key, control]) => [key, ["minutes", "noticeHours", "daysAhead"].includes(key) ? control.valueAsNumber || Number(control.value) : control.value])) }), "Saved")));
     };

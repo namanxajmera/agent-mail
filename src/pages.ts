@@ -190,25 +190,17 @@ export function mailPage(): Response {
   return html(mail.replace("/*TOKENS*/", TOKENS).replace("<script>", `<script nonce="${nonce}">`).replace("/*XLSX*/", () => xlsx), nonce, "; img-src https: data: blob:; frame-src blob:");
 }
 
-/** Light or dark, whichever reads better on the color. */
-function textOn(color: string): string {
-  const [r, g, b] = [1, 3, 5].map((i) => (parseInt(color.slice(i, i + 2), 16) / 255) ** 2.2);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? "#1a1a18" : "#ffffff";
-}
-
 /**
  * The public booking page: the free times, a booking to cancel, or only a message. It gets nothing private: the place
  * and the inbox are for people who booked.
  */
 export function bookPage(c: Calendar | null, base: string, more: { booking?: Booking; message?: string } = {}): Response {
-  const { background, accent } = c ?? { background: "#ffffff", accent: "#1c1c1a" };
   const { startsAt, endsAt, timeZone, isCancelled } = more.booking ?? {};
   const state = { base, name: c?.name ?? "", domain: c?.domain, title: c?.title, minutes: c?.minutes, timeZone: c?.timeZone, isOpen: c?.isOpen,
     message: more.message, ...(more.booking && { booking: { startsAt, endsAt, timeZone, isCancelled } }) };
   const nonce = crypto.randomUUID();
   const parts: Record<string, string> = {
     "/*TITLE*/": escape(c ? `${c.title} · ${c.name}` : "Booking"),
-    "/*COLORS*/": `--bg:${background};--ink:${textOn(background)};--accent:${accent};--on-accent:${textOn(accent)}`,
     "/*STATE*/null": JSON.stringify(state).replaceAll("<", "\\u003c"),
     "<script>": `<script nonce="${nonce}">`,
   };
