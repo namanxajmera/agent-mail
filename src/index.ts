@@ -1,3 +1,4 @@
+import { bookingRoute, handleBooking, sendReminders } from "./booking";
 import { handleFiles } from "./files";
 import { handleInbound } from "./inbound";
 import { handleMcp } from "./mcp";
@@ -11,12 +12,21 @@ import { handleApi } from "./ui-api";
 
 export { PostOffice } from "./post-office";
 
+/** The same as in cloudflare.config.ts. */
+const REMINDER_SCHEDULE = "*/5 * * * *";
+
 /** Public POST endpoints, limited per IP. */
 const SIGN_IN_PATHS = ["/authorize", "/register", "/login", "/passkey/options", "/setup", "/setup/options"];
 
 export default {
   async fetch(request, env) {
-    const { pathname, origin } = new URL(request.url);
+    const url = new URL(request.url), { pathname, origin } = url;
+    // First, so that a booking host serves nothing but its booking page.
+    const booking = bookingRoute(env, url);
+    if (booking) {
+      if (request.method === "POST" && !(await allowed(request, env, "booking"))) return Response.json({ error: "Too many requests. Wait a minute." }, { status: 429 });
+      return handleBooking(request, env, booking);
+    }
     if (pathname === "/") return mailPage();
     if (pathname === "/agents.md") return setupGuide(origin);
     if (pathname === "/robots.txt") return new Response("User-agent: *\nDisallow: /\n");
@@ -24,7 +34,7 @@ export default {
     if (pathname === "/mcp") return mcp(request, env, origin);
     if (pathname.startsWith("/files/")) return handleFiles(request, env, pathname.slice("/files/".length));
     if (pathname.startsWith("/api/")) return handleApi(request, env);
-    if (request.method === "POST" && SIGN_IN_PATHS.includes(pathname) && !(await allowed(request, env))) {
+    if (request.method === "POST" && SIGN_IN_PATHS.includes(pathname) && !(await allowed(request, env, pathname))) {
       return Response.json({ error: "Too many requests. Wait a minute." }, { status: 429 });
     }
     return (await handlePasskey(request, env)) ?? (await handleOAuth(request, env)) ?? new Response("Not found", { status: 404 });
@@ -34,8 +44,9 @@ export default {
     await handleInbound(message, env);
   },
 
-  /** The nightly backup. */
-  async scheduled(_event, env) {
+  /** The nightly backup, and the booking reminders every few minutes. */
+  async scheduled(event, env) {
+    if (event.cron === REMINDER_SCHEDULE) return sendReminders(env, event.scheduledTime);
     try {
       console.log(`Backup finished: ${await env.POST_OFFICE.getByName("mail").backUp()}`);
     } catch (e) {
@@ -59,10 +70,10 @@ async function mcp(request: Request, env: Env, origin: string): Promise<Response
   return handleMcp(request, env, agent);
 }
 
-async function allowed(request: Request, env: Env): Promise<boolean> {
+async function allowed(request: Request, env: Env, what: string): Promise<boolean> {
   if (!env.SIGNIN_LIMIT) return true;
   const network = networkOf(request.headers.get("cf-connecting-ip") ?? "unknown");
-  return (await env.SIGNIN_LIMIT.limit({ key: `${new URL(request.url).pathname}:${network}` })).success;
+  return (await env.SIGNIN_LIMIT.limit({ key: `${what}:${network}` })).success;
 }
 
 /** One IPv6 customer holds at least a /64, so its addresses share one limit. An IPv4 address stands for itself. */

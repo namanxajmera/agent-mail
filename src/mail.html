@@ -129,6 +129,23 @@ dialog header a{padding:4px 6px;font-weight:500;white-space:nowrap}
 dl{display:grid;grid-template-columns:88px minmax(0,1fr);gap:7px 12px;margin:20px 0;overflow-wrap:anywhere}
 dt{color:var(--muted)}
 dd{margin:0}
+.hours{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:6px 10px;align-items:center;max-width:440px}
+.hours input[type=time]{width:100%;min-width:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:340px}
+.pair .field{min-width:0}
+.page:has(.hours) .field :is(input,select){width:100%;min-width:0}
+.field input[type=color]{height:33px;padding:3px}
+.month{display:flex;align-items:center;gap:6px;margin-bottom:12px}
+.month h2{flex:1;margin:0;font-size:20px;font-weight:600;letter-spacing:-.012em}
+.grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border:solid var(--line);border-width:1px 0 0 1px}
+.grid>*{min-width:0;border:solid var(--line);border-width:0 1px 1px 0}
+.grid small{padding:5px 8px}
+.date{min-height:92px;padding:6px 4px;font-variant-numeric:tabular-nums}
+.date.out{background:var(--bg);color:var(--muted)}
+.date b{padding:0 4px;font-weight:400}
+.date.today b{font-weight:700;color:var(--link)}
+.date a{display:block;margin-top:3px;padding:1px 4px;border-radius:4px;background:var(--select);color:var(--text);font-size:12px;line-height:1.35;overflow-wrap:anywhere}
+.date a.off{background:none;color:var(--muted)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);padding:9px 14px;border-radius:var(--radius);background:var(--text);color:var(--panel)}
 #toast:empty{display:none}
 #menu{display:none}
@@ -172,7 +189,7 @@ function el(tag, props = {}, ...children) {
 }
 const ICONS = {
   mail: "M2 4.5h12v8H2zM2.3 5 8 9l5.7-4", clock: "M8 2.2a5.8 5.8 0 1 0 0 11.6A5.8 5.8 0 0 0 8 2.2zM8 5v3.2l2.2 1.3",
-  agents: "M8 8a2.6 2.6 0 1 0 0-5.2A2.6 2.6 0 0 0 8 8zM3 13.5c.5-2.4 2.4-3.6 5-3.6s4.5 1.2 5 3.6", search: "M7 2.8a4.2 4.2 0 1 0 0 8.4A4.2 4.2 0 0 0 7 2.8zM10.2 10.2 13.3 13.3",
+  calendar: "M2.5 4h11v9.5h-11zM2.5 7h11M5.5 2.5V5M10.5 2.5V5", agents: "M8 8a2.6 2.6 0 1 0 0-5.2A2.6 2.6 0 0 0 8 8zM3 13.5c.5-2.4 2.4-3.6 5-3.6s4.5 1.2 5 3.6", search: "M7 2.8a4.2 4.2 0 1 0 0 8.4A4.2 4.2 0 0 0 7 2.8zM10.2 10.2 13.3 13.3",
   inbox: "M2.5 9 4.2 3.5h7.6L13.5 9v3.5h-11zM2.5 9h3.3l.9 1.5h2.6l.9-1.5h3.3", clip: "M12.8 7.3 7.9 12.2a3 3 0 0 1-4.3-4.3l5.2-5.1a2 2 0 0 1 2.9 2.8L6.6 10.7a1 1 0 0 1-1.4-1.4l4.5-4.5", menu: "M2.5 5h11M2.5 8h11M2.5 11h11", back: "M9.5 3.5 5 8l4.5 4.5", sliders: "M2.5 5h5M11 5h2.5M9.2 3.2v3.6M2.5 11h2.5M8.5 11h5M6.8 9.2v3.6", pencil: "M3 13l.6-2.8 7.2-7.2 2.2 2.2-7.2 7.2zM9.4 4.4l2.2 2.2",
 };
 function icon(name) {
@@ -242,7 +259,7 @@ async function sidebar() {
     mark && icon(mark), el("span", {}, label), count ? el("i", {}, count) : null);
   const isOtherOpen = nav.querySelector("details[open]");
   nav.replaceChildren(
-    item("all", "", "All mail", { mark: "mail" }), item("waiting", "", "Waiting for you", { mark: "clock", count: waiting }), item("inboxes", "", "Inboxes", { mark: "inbox" }), item("agents", "", "Agents", { mark: "agents" }),
+    item("all", "", "All mail", { mark: "mail" }), item("waiting", "", "Waiting for you", { mark: "clock", count: waiting }), item("calendar", "", "Calendar", { mark: "calendar" }), item("inboxes", "", "Inboxes", { mark: "inbox" }), item("agents", "", "Agents", { mark: "agents" }),
     ...domains.flatMap((domain) => {
       const boxes = mailboxes.filter((m) => m.address.endsWith("@" + domain));
       const box = (m) => item("inbox", m.address, shortName(m.address), { title: m.address + (m.agent ? ` (agent ${m.agent})` : "") });
@@ -535,6 +552,80 @@ const views = {
     ];
     return { title: "Waiting for you", items, none: "Nothing is waiting for you.", open };
   },
+  async calendar(open) {
+    const { pages: domains, bookings, blocks } = await api("calendar");
+    const field = (label, control, note) => el("div", { className: "field" }, el("label", { htmlFor: control.id }, label), control, note && el("small", {}, note));
+    const day = (iso) => new Date(iso).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+    const span = (e) => `${day(e.startsAt)}, ${time(e.startsAt)} to ${day(e.endsAt) === day(e.startsAt) ? "" : day(e.endsAt) + ", "}${time(e.endsAt)}`;
+    const isPast = (e) => new Date(e.endsAt) < new Date();
+    const events = [
+      ...bookings.map((b) => ({ ...b, id: b.bookingId, label: b.name, page: () => pageOf(b.name, span(b),
+        el("dl", {}, el("dt", {}, "Email"), el("dd", {}, b.email), el("dt", {}, "Booked on"), el("dd", {}, b.domain), el("dt", {}, "Their time"), el("dd", {}, b.timeZone.replaceAll("_", " ")),
+          b.messageId && [el("dt", {}, "Emails"), el("dd", {}, el("a", { href: link("inbox", domains.find((d) => d.domain === b.domain)?.settings?.inboxId) }, "Open the mailbox"))]),
+        b.notes && el("p", { className: "label" }, "They wrote"), b.notes && el("div", { className: "text" }, linked(b.notes)),
+        !isPast(b) && el("div", { className: "decide" }, action("Cancel booking", "danger", "booking", { id: b.bookingId }, "Cancelled", `Cancel the call with ${b.name}? They get an email that it is cancelled.`))) })),
+      ...blocks.map((b) => ({ ...b, id: b.blockId, label: "Blocked", isBlock: true, page: () => pageOf("Blocked", span(b), el("p", { className: "text" }, "Nobody can book this time."),
+        el("div", { className: "decide" }, action("Remove", "", "block", { action: "remove", id: b.blockId }, "This time is free again"))) })),
+    ].sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+
+    const settings = ({ domain, url, settings: s, inboxes }) => () => {
+      if (!inboxes.length) return pageOf(domain, null, el("p", { className: "text" }, "The booking page sends its emails from an inbox. ", el("a", { href: link("inboxes", "", "new") }, `Create one on ${domain}`), " first."));
+      const c = s ?? { isOpen: true, name: domain, title: "Intro call", minutes: 30, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, hours: [null, ...Array(5).fill(["09:00", "17:00"]), null],
+        inboxId: inboxes[0], place: "", noticeHours: 12, daysAhead: 30, background: "#ffffff", accent: "#1c1c1a" };
+      const input = (id, props) => el("input", { id, autocomplete: "off", ...props });
+      const select = (id, options, current) => el("select", { id }, options.map(([value, label]) => el("option", { value, selected: value === current }, label)));
+      const isOpen = input("is-open", { type: "checkbox", checked: c.isOpen });
+      const f = {
+        name: input("name", { value: c.name, maxLength: 60 }), title: input("title", { value: c.title, maxLength: 80 }), place: input("place", { value: c.place, maxLength: 500, placeholder: "https://" }),
+        inboxId: select("inbox", inboxes.map((i) => [i, i]), c.inboxId), timeZone: select("zone", [...new Set([c.timeZone, ...Intl.supportedValuesOf("timeZone")])].sort().map((z) => [z, z.replaceAll("_", " ")]), c.timeZone),
+        minutes: select("minutes", [15, 20, 30, 45, 60, 90].map((n) => [n, n + " minutes"]), c.minutes), noticeHours: input("notice", { type: "number", min: 0, max: 168, value: c.noticeHours }),
+        daysAhead: input("ahead", { type: "number", min: 1, max: 90, value: c.daysAhead }), background: input("background", { type: "color", value: c.background }), accent: input("accent", { type: "color", value: c.accent }),
+      };
+      const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"].map((label, n) => {
+        const [from, until] = [0, 1].map((i) => el("input", { type: "time", value: (c.hours[n] ?? ["09:00", "17:00"])[i], disabled: !c.hours[n], ariaLabel: label + (i ? " until" : " from") }));
+        const on = el("input", { type: "checkbox", checked: !!c.hours[n], onchange: () => { from.disabled = until.disabled = !on.checked; } });
+        return { nodes: [el("label", {}, on, " " + label), from, "to", until], read: () => on.checked ? [from.value, until.value] : null };
+      });
+      return pageOf(domain, s?.isOpen ? el("a", { href: url, target: "_blank", rel: "noopener" }, url.replace("https://", "")) : "The booking page is off.",
+        el("p", { className: "check" }, el("label", {}, isOpen, " Take bookings on this page")),
+        field("Name on the page", f.name, "Your name or your company's. Visitors see it, also as the sender of the emails."), field("Title", f.title),
+        el("div", { className: "pair" }, field("Length", f.minutes), field("Your time zone", f.timeZone)),
+        el("p", { className: "label" }, "Hours"), el("div", { className: "hours" }, [1, 2, 3, 4, 5, 6, 0].flatMap((n) => days[n].nodes)),
+        field("Where", f.place, "A video link or a phone number. Only people who booked get it."),
+        field("Send emails from", f.inboxId, "Visitors get a confirmation, and a reminder an hour before the call, without your approval. Replies arrive in this inbox."),
+        el("div", { className: "pair" }, field("Hours of notice", f.noticeHours), field("Days ahead", f.daysAhead)),
+        el("div", { className: "pair" }, field("Background", f.background), field("Buttons", f.accent)),
+        el("div", { className: "decide" }, action("Save", "primary", "calendar", () => ({ domain, isOpen: isOpen.checked, hours: days.map((d) => d.read()),
+          ...Object.fromEntries(Object.entries(f).map(([key, control]) => [key, ["minutes", "noticeHours", "daysAhead"].includes(key) ? control.valueAsNumber || Number(control.value) : control.value])) }), "Saved")));
+    };
+    const blockTime = () => {
+      const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+      const [from, until] = [["from", "09:00"], ["until", "17:00"]].map(([id, at]) => el("input", { id, type: "datetime-local", value: today + "T" + at }));
+      const iso = (control) => control.value ? new Date(control.value).toISOString() : "";
+      return pageOf("Block time", "Nobody can book this time, on any page.", field("From", from), field("Until", until),
+        el("div", { className: "decide" }, action("Block", "primary", "block", () => ({ startsAt: iso(from), endsAt: iso(until) }), "Blocked")));
+    };
+
+    /** The month, next to the list. On a phone the list alone shows what is coming. */
+    const month = (by = 0) => {
+      const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + by, 1);
+      const start = new Date(first.getFullYear(), first.getMonth(), 1 - first.getDay()), weeks = Math.ceil((first.getDay() + new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()) / 7);
+      const node = el("div", { className: "page" }), go = (label, to, mark) => el("button", { className: "quiet", ariaLabel: label, onclick: () => node.replaceWith(month(to)) }, mark);
+      node.append(el("div", { className: "month" }, el("h2", {}, first.toLocaleDateString([], { month: "long", year: "numeric" })), by !== 0 && go("Go to this month", 0, "Today"), go("Previous month", by - 1, "‹"), go("Next month", by + 1, "›")),
+        el("div", { className: "grid" }, Array.from({ length: 7 }, (_, n) => el("small", {}, new Date(2023, 0, 1 + n).toLocaleDateString([], { weekday: "short" }))),
+          Array.from({ length: weeks * 7 }, (_, n) => {
+            const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + n), next = new Date(start.getFullYear(), start.getMonth(), start.getDate() + n + 1);
+            return el("div", { className: "date" + (date.getMonth() === first.getMonth() ? "" : " out") + (date.toDateString() === now.toDateString() ? " today" : "") }, el("b", {}, date.getDate()),
+              events.filter((e) => new Date(e.startsAt) < next && new Date(e.endsAt) > date).map((e) => el("a", { href: link("calendar", "", e.id), title: `${e.label}, ${span(e)}`, className: e.isBlock ? "off" : "" }, (new Date(e.startsAt) >= date ? time(e.startsAt) + " " : "") + e.label)));
+          })));
+      return node;
+    };
+    const items = [
+      ...events.filter((e) => !isPast(e)).map((e) => ({ ...e, who: e.label, title: e.isBlock ? "Nobody can book this" : e.domain, meta: `${time(e.startsAt)} to ${time(e.endsAt)}`, group: day(e.startsAt) })),
+      ...domains.map((d) => ({ id: "@" + d.domain, who: d.domain, title: d.settings?.isOpen ? "On" : d.settings ? "Off" : "Not set up", meta: "", group: "Booking pages", page: settings(d) })),
+    ];
+    return { title: "Calendar", items, open, home: month, pages: { new: blockTime, ...Object.fromEntries(events.map((e) => [e.id, e.page])) }, extra: el("a", { href: link("calendar", "", "new") }, "Block time") };
+  },
   async inboxes(open) {
     const [{ domains, mailboxes, approvals }, agents] = await Promise.all([api("overview"), api("agents")]);
     const chooser = (current) => el("select", { id: "owner" }, agents.map((a) => el("option", { value: a.agentId, selected: a.name === current }, a.name)), el("option", { value: "", selected: !current }, "Only me"));
@@ -642,11 +733,11 @@ async function show() {
   try {
     let page = null;
     if (views[route.view]) {
-      const { title, items, none, open, extra, pages = {} } = await views[route.view](route.open);
+      const { title, items, none, open, extra, home, pages = {} } = await views[route.view](route.open);
       if (mine !== turn) return;
       head.replaceChildren(heading(title, extra));
       rows.replaceChildren(...(items.length ? items.flatMap((i, n) => [i.group && i.group !== items[n - 1]?.group && el("div", { className: "day" }, i.group), row({ ...i, href: link(route.view, "", i.id) })].filter(Boolean)) : [empty(none)]));
-      page = (pages[open] ?? items.find((i) => i.id === open)?.page)?.() ?? null;
+      page = (pages[open] ?? items.find((i) => i.id === open)?.page ?? home)?.() ?? null;
       isSame || (rows.scrollTop = 0);
     } else {
       if (!isSame) {

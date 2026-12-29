@@ -1,15 +1,19 @@
+import { encodeBase64 } from "./attachments";
 import { SENDER_NAME } from "./inbound";
 import { NOTICE } from "./notices";
 import type { Env } from "./types";
 
 /** Emails the owner. Every email links to the agents page, the owner's kill switch. */
-export async function emailOwner(env: Env, origin: string, subject: string, text: string): Promise<void> {
+export async function emailOwner(env: Env, origin: string, subject: string, text: string,
+  files: { filename: string; type: string; text: string }[] = []): Promise<void> {
   if (!env.OWNER_EMAIL) throw new Error("This server cannot email its owner: OWNER_EMAIL is not set");
   await env.EMAIL.send({
     from: `${SENDER_NAME}@${env.DOMAIN}`,
     to: env.OWNER_EMAIL,
     subject,
     text: `${text}\n\n--\nDisconnect any agent: ${origin}/#agents`,
+    ...(files.length && { attachments: files.map((f) => (
+      { disposition: "attachment" as const, filename: f.filename, type: f.type, content: encodeBase64(new TextEncoder().encode(f.text)) })) }),
   });
 }
 

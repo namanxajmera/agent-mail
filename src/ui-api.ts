@@ -1,3 +1,4 @@
+import { blockTime, bookingUrl, cancelForOwner, saveCalendar } from "./booking";
 import { download } from "./files";
 import { approvesEverySend, domains, listed } from "./inbound";
 import { assignInbox, chooseApproval, closeInbox, decideHeld, decideRequest, leaveDomain, renameAgent, waiting } from "./owner";
@@ -53,6 +54,19 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       const [agents, choices] = await Promise.all([office.agentOverview(), office.approvalChoices()]);
       return json(agents.map((a) => ({ ...a, approvesEverySend: a.inboxes.some((i) => approvesEverySend(env, choices, i)) })));
     }
+    case "GET /api/calendar": {
+      const [calendars, mailboxes, agenda] = await Promise.all([office.calendars(), office.mailboxes(), office.agenda()]);
+      return json({ blocks: agenda.blocks, bookings: agenda.bookings.map(({ cancelToken, ...b }) => b), pages: domains(env).map((domain) => ({
+        domain, url: bookingUrl(env, domain), settings: calendars.find((c) => c.domain === domain) ?? null,
+        inboxes: mailboxes.filter((m) => m.isOpen && m.address.endsWith(`@${domain}`) && !m.address.startsWith("*")).map((m) => m.address),
+      })) });
+    }
+    case "POST /api/calendar":
+      return act(request, (b) => saveCalendar(env, b));
+    case "POST /api/booking":
+      return act(request, (b) => cancelForOwner(env, String(b.id)));
+    case "POST /api/block":
+      return act(request, (b) => b.action === "remove" ? office.unblock(String(b.id)) : blockTime(env, b));
     case "POST /api/held":
       return act(request, (b) => decideHeld(env, String(b.id), String(b.action)));
     case "POST /api/request":

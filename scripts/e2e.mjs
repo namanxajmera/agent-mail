@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { createHash, createHmac, randomBytes, webcrypto } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -15,7 +15,7 @@ const SETUP_CODE = "e2e-setup-code";
 const state = mkdtempSync(join(tmpdir(), "agent-mail-e2e-"));
 
 // SUPPORT acts as a support domain: every outside email is held, and all its inbound mail is forwarded.
-const vars = { SETUP_CODE, EXTRA_DOMAINS: SUPPORT, APPROVE_EVERY_SEND: `*@${SUPPORT}`, FORWARD_INBOUND: `*@${SUPPORT}`,
+const vars = { SETUP_CODE, BOOKING_HOSTS: `book.${SUPPORT}`, EXTRA_DOMAINS: SUPPORT, APPROVE_EVERY_SEND: `*@${SUPPORT}`, FORWARD_INBOUND: `*@${SUPPORT}`,
   FORWARD_UNKNOWN: `*@${SUPPORT}`, RESERVED_ADDRESSES: `boss@${SUPPORT}`, FORWARD_INBOUND_TO: OWNER };
 let [server, log] = [null, ""];
 function start(more = {}) {
@@ -618,6 +618,93 @@ const badNames = [await rename("alice"), await rename("agent-mail"), await renam
 check("a name that is taken, reserved or broken is refused", badNames.every((r) => r.status === 409) && (await tool("auth_me", {}, D)).name === "sales", badNames.map((r) => r.body));
 check("the new name reconnects to the same inbox", (await inboxIds((await connect("sales")).token)).join() === `dave@${MAIN}`);
 
+// Booking calendar
+
+{
+  const BOOK = `book.${SUPPORT}`;
+  /** A request to the booking host, as a visitor makes it. */
+  const visit = (path, body, host = BOOK) => new Promise((resolve, reject) => {
+    const req = httpRequest(`${BASE}${path}`, { method: body ? "POST" : "GET", headers: { host, "content-type": "application/json" } }, async (res) => {
+      let text = "";
+      for await (const part of res) text += part;
+      let data = null;
+      try { data = JSON.parse(text); } catch { /* a page */ }
+      resolve({ status: res.statusCode, text, data });
+    }).on("error", reject);
+    req.end(body && JSON.stringify(body));
+  });
+  const calendarInbox = `hello@${SUPPORT}`;
+  await act("inbox", { action: "assign", address: calendarInbox, agent: "" });
+  const always = Array(7).fill(["00:00", "23:59"]);
+  const settings = { domain: SUPPORT, isOpen: true, name: "Second", title: "Intro </script> call", minutes: 30, timeZone: "America/New_York", hours: always, inboxId: calendarInbox,
+    place: "https://meet.example.org/secret-room", noticeHours: 2, daysAhead: 10, background: "#f7f5f0", accent: "#1a1a18" };
+  check("a page is closed until the owner sets it up", (await visit("/")).text.includes("No bookings are taken") && (await visit("/slots")).status === 404);
+  const refusals = await Promise.all([{ inboxId: inboxA }, { timeZone: "Mars/Base" }, { hours: Array(7).fill(null) }, { hours: [["17:00", "09:00"], ...always.slice(1)] }, { minutes: 7 }, { accent: "red;}" }, { daysAhead: 900 }]
+    .map((wrong) => act("calendar", { ...settings, ...wrong })));
+  check("wrong calendar settings are refused", refusals.every((r) => r.status === 409), refusals.map((r) => r.body));
+  check("only the owner changes a calendar", (await post("/api/calendar", settings)).status === 401);
+  await act("calendar", settings);
+  const publicPage = await visit("/");
+  check("the page is public and keeps the place and inbox private", publicPage.text.includes("Intro ") && !publicPage.text.includes("secret-room") && !publicPage.text.includes(calendarInbox) && publicPage.text.split("</script>").length === 2);
+  check("the booking host serves nothing else", (await Promise.all(["/login", "/api/overview", "/mcp", "/agents.md", "/setup", "/health"].map((p) => visit(p)))).every((r) => r.status === 404));
+  check("a domain with its own host is not on the main one", (await fetch(`${BASE}/book/${SUPPORT}`)).status === 404 && (await fetch(`${BASE}/book/${MAIN}`)).status === 200);
+
+  const slotsNow = async () => (await visit("/slots")).data.slots;
+  const free = await slotsNow();
+  check("slots keep the notice and the days ahead", Date.parse(free[0]) >= Date.now() + 2 * 3600_000 - 5000 && Date.parse(free.at(-1)) < Date.now() + 11 * 24 * 3600_000 && free.length > 400, [free[0], free.at(-1), free.length]);
+  const clock = (iso) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: "America/New_York", timeStyle: "short" });
+  await act("calendar", { ...settings, hours: Array(7).fill(["09:00", "17:00"]) });
+  const office = await slotsNow();
+  check("slots follow the hours in the owner's time zone", office.every((s) => clock(s) >= "09:00" && clock(s) <= "16:30") && office.some((s) => clock(s) === "09:00") && office.some((s) => clock(s) === "16:30"));
+  await act("calendar", settings);
+
+  const start = free[10], guest = { startsAt: start, name: "Dana visit evil.example now", email: "Dana@example.org", notes: "Secret notes", timeZone: "Europe/Berlin" };
+  check("a booking needs a name, an email and a free time", (await Promise.all([{ name: "" }, { email: "dana" }, { startsAt: "2020-01-01T00:00:00.000Z" }, { startsAt: free[11].replace(":00.000Z", ":01.000Z") }].map((w) => visit("/book", { ...guest, ...w })))).map((r) => r.status).join() === "400,400,409,409");
+  const race = await Promise.all([visit("/book", guest), visit("/book", { ...guest, email: "eve@example.org" })]);
+  check("two visitors cannot take the same time", race.map((r) => r.status).sort().join() === "200,409" && race.every((r) => r.status !== 200 || r.data.isEmailed), race.map((r) => r.data));
+  check("a booked time is gone", !(await slotsNow()).includes(start));
+  const [booked] = (await ui("calendar")).bookings;
+  check("the owner sees the booking", booked?.startsAt === start && booked.notes === "Secret notes", booked);
+  const [bookedRow] = await ui(`threads?inbox=${calendarInbox}`);
+  const readMail = () => ui(`thread?inbox=${encodeURIComponent(bookedRow.inbox_id)}&thread=${bookedRow.thread_id}`);
+  const [confirmation] = await readMail();
+  check("the confirmation has the time, the place and the file", confirmation.to[0] === booked.email && /Europe\/Berlin/.test(confirmation.text) && confirmation.text.includes(settings.place) && confirmation.attachments?.[0]?.filename === "call.ics", confirmation);
+  check("the confirmation repeats nothing a stranger could use as a message", !/evil\.example|Secret notes/.test(confirmation.text), confirmation.text);
+  const ics = await (await fetch(`${BASE}/api/file?${new URLSearchParams({ inbox: confirmation.inbox_id, message: confirmation.message_id, id: confirmation.attachments[0].attachment_id })}`, { headers: { cookie } })).text();
+  check("the calendar file is valid", ics.includes(`DTSTART:${start.replace(/[-:]|\.000/g, "")}\r\n`) && ics.includes("METHOD:PUBLISH") && ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75), ics);
+
+  const remind = (at) => fetch(`${BASE}/cdn-cgi/local/scheduled?${new URLSearchParams({ cron: "*/5 * * * *", time: String(at) })}`).then((r) => r.status);
+  await remind(Date.parse(start) - 61 * 60_000);
+  check("no reminder goes out more than an hour ahead", (await readMail()).length === 1);
+  await remind(Date.parse(start) - 59 * 60_000);
+  await remind(Date.parse(start) - 54 * 60_000);
+  const reminders = (await readMail()).slice(1);
+  check("the visitor gets one reminder, with the place and the cancel link", reminders.length === 1 && reminders[0].subject.startsWith("Reminder") && reminders[0].text.includes(settings.place)
+    && reminders[0].text.includes(confirmation.text.match(/\/cancel\/\S+/)[0]) && !reminders[0].attachments?.length, reminders);
+  check("the owner's page does not get the cancel link", !("cancelToken" in booked) && !!booked.bookingId);
+
+  const cancelPath = new URL(confirmation.text.match(/https:\/\/\S+\/cancel\/\S+/)[0]).pathname;
+  check("opening the cancel link cancels nothing", (await visit(cancelPath)).status === 200 && (await ui("calendar")).bookings.length === 1);
+  check("a wrong cancel link finds nothing", (await visit(`/cancel/${"x".repeat(43)}`)).text.includes("not found") && (await visit("/cancel")).status === 404);
+  check("the visitor can cancel once", (await visit(cancelPath, {})).status === 200 && (await visit(cancelPath, {})).status === 409 && (await slotsNow()).includes(start));
+
+  const again = await visit("/book", { ...guest, startsAt: free[20] });
+  const [second] = (await ui("calendar")).bookings;
+  check("the owner can cancel", again.status === 200 && (await act("booking", { id: second.bookingId })).status === 200 && (await ui("calendar")).bookings.length === 0);
+  const told = (await ui(`threads?inbox=${calendarInbox}`))[0];
+  check("the visitor hears that it is cancelled, in the same conversation", told.subject.startsWith("Cancelled") && told.count === 2, told);
+  await remind(Date.parse(free[20]) - 30 * 60_000);
+  check("a cancelled booking gets no reminder", (await ui(`threads?inbox=${calendarInbox}`))[0].count === 2);
+  await act("block", { action: "add", startsAt: free[30], endsAt: free[32] });
+  const blocked = await slotsNow();
+  check("a blocked time is not offered", !blocked.includes(free[30]) && !blocked.includes(free[31]) && blocked.includes(free[32]));
+  await act("block", { action: "remove", id: (await ui("calendar")).blocks[0].blockId });
+  check("it is free again after that", (await slotsNow()).includes(free[30]));
+  const three = [];
+  for (const n of [40, 50, 60]) three.push((await visit("/book", { ...guest, startsAt: free[n] })).status);
+  check("one address holds at most two bookings", three.join() === "200,200,429", three);
+}
+
 // Backup. The restore is tested at the end.
 
 async function backUp() {
@@ -625,7 +712,7 @@ async function backUp() {
   return until(() => log.match(/Backup finished: (\S+)/)?.[1]);
 }
 /** All the owner can see: inboxes, threads and agents. */
-const snapshot = async () => JSON.stringify([(await ui("overview")).mailboxes, await approvals(), await ui("threads"), (await ui("agents")).map(({ apps, connected, lastSeen, ...a }) => a)]);
+const snapshot = async () => JSON.stringify([await ui("calendar"), (await ui("overview")).mailboxes, await approvals(), await ui("threads"), (await ui("agents")).map(({ apps, connected, lastSeen, ...a }) => a)]);
 const { uploadUrl: backupUpload } = await tool("create_upload_url", {}, A);
 const [saved] = (await (await fetch(backupUpload, { method: "POST", body: form })).json()).attachments;
 const sentFile = await tool("send_message", { inboxId: inboxA, to: [inboxA], subject: "keep me", text: "é".repeat(200_000), attachments: [saved] }, A);
