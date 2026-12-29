@@ -635,11 +635,11 @@ check("the new name reconnects to the same inbox", (await inboxIds((await connec
   });
   const calendarInbox = `hello@${SUPPORT}`;
   await act("inbox", { action: "assign", address: calendarInbox, agent: "" });
-  const always = Array(7).fill(["00:00", "23:59"]);
+  const always = Array(7).fill([["00:00", "23:59"]]);
   const settings = { domain: SUPPORT, isOpen: true, name: "Second", title: "Intro </script> call", minutes: 30, timeZone: "America/New_York", hours: always, inboxId: calendarInbox,
-    place: "https://meet.example.org/secret-room", noticeHours: 2, daysAhead: 10, background: "#f7f5f0", accent: "#1a1a18" };
+    place: "https://meet.example.org/secret-room", noticeHours: 2, daysAhead: 10 };
   check("a page is closed until the owner sets it up", (await visit("/")).text.includes("No bookings are taken") && (await visit("/slots")).status === 404);
-  const refusals = await Promise.all([{ inboxId: inboxA }, { timeZone: "Mars/Base" }, { hours: Array(7).fill(null) }, { hours: [["17:00", "09:00"], ...always.slice(1)] }, { minutes: 7 }, { accent: "red;}" }, { daysAhead: 900 }]
+  const refusals = await Promise.all([{ inboxId: inboxA }, { timeZone: "Mars/Base" }, { hours: Array(7).fill([]) }, { hours: Array(7).fill(null) }, { hours: [[["17:00", "09:00"]], ...always.slice(1)] }, { hours: [[["09:00", "12:00"], ["11:00", "15:00"]], ...always.slice(1)] }, { minutes: 7 }, { daysAhead: 900 }]
     .map((wrong) => act("calendar", { ...settings, ...wrong })));
   check("wrong calendar settings are refused", refusals.every((r) => r.status === 409), refusals.map((r) => r.body));
   check("only the owner changes a calendar", (await post("/api/calendar", settings)).status === 401);
@@ -653,9 +653,9 @@ check("the new name reconnects to the same inbox", (await inboxIds((await connec
   const free = await slotsNow();
   check("slots keep the notice and the days ahead", Date.parse(free[0]) >= Date.now() + 2 * 3600_000 - 5000 && Date.parse(free.at(-1)) < Date.now() + 11 * 24 * 3600_000 && free.length > 400, [free[0], free.at(-1), free.length]);
   const clock = (iso) => new Date(iso).toLocaleTimeString("en-GB", { timeZone: "America/New_York", timeStyle: "short" });
-  await act("calendar", { ...settings, hours: Array(7).fill(["09:00", "17:00"]) });
+  await act("calendar", { ...settings, hours: Array(7).fill([["15:00", "17:00"], ["09:00", "12:00"]]) });
   const office = await slotsNow();
-  check("slots follow the hours in the owner's time zone", office.every((s) => clock(s) >= "09:00" && clock(s) <= "16:30") && office.some((s) => clock(s) === "09:00") && office.some((s) => clock(s) === "16:30"));
+  check("slots follow the blocks of hours in the owner's time zone", [...new Set(office.map(clock))].sort().join() === "09:00,09:30,10:00,10:30,11:00,11:30,15:00,15:30,16:00,16:30", [...new Set(office.map(clock))]);
   await act("calendar", settings);
 
   const start = free[10], guest = { startsAt: start, name: "Dana visit evil.example now", email: "Dana@example.org", notes: "Secret notes", timeZone: "Europe/Berlin" };
@@ -711,8 +711,8 @@ async function backUp() {
   await fetch(`${BASE}/cdn-cgi/local/scheduled`);
   return until(() => log.match(/Backup finished: (\S+)/)?.[1]);
 }
-/** All the owner can see: inboxes, threads and agents. */
-const snapshot = async () => JSON.stringify([await ui("calendar"), (await ui("overview")).mailboxes, await approvals(), await ui("threads"), (await ui("agents")).map(({ apps, connected, lastSeen, ...a }) => a)]);
+/** All the owner can see: inboxes, threads and agents. Without how the last webhook call went, because a retry may still be running. */
+const snapshot = async () => JSON.stringify([await ui("calendar"), (await ui("overview")).mailboxes, await approvals(), await ui("threads"), (await ui("agents")).map(({ apps, connected, lastSeen, webhooks, ...a }) => ({ ...a, webhooks: webhooks.map((w) => w.url) }))]);
 const { uploadUrl: backupUpload } = await tool("create_upload_url", {}, A);
 const [saved] = (await (await fetch(backupUpload, { method: "POST", body: form })).json()).attachments;
 const sentFile = await tool("send_message", { inboxId: inboxA, to: [inboxA], subject: "keep me", text: "é".repeat(200_000), attachments: [saved] }, A);
@@ -743,7 +743,9 @@ const outcome = () => until(() => log.match(/Your mail was restored.*|The mail r
 
 await restart({ RESTORE_FROM: "no-such-backup" });
 await ui("overview"); // Using the database starts the restore.
-check("a restore from an unknown backup changes nothing", (await outcome())?.includes("failed") && (await snapshot()) === changed, log.slice(-800));
+const [failure, unchanged] = [await outcome(), await snapshot()];
+const differs = [...unchanged].findIndex((char, i) => char !== changed[i]);
+check("a restore from an unknown backup changes nothing", failure?.includes("failed") && unchanged === changed, [failure, changed.slice(differs - 150, differs + 100), unchanged.slice(differs - 150, differs + 100)]);
 
 const databases = readdirSync(state, { recursive: true }).filter((p) => /(^|\/)do$/.test(p));
 for (const path of databases) rmSync(join(state, path), { recursive: true });
