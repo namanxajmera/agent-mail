@@ -7,6 +7,8 @@ export interface Env {
   APP_HOST: string;
   /** Comma-separated domains this server also serves, e.g. "example.org,example.net". Optional. */
   EXTRA_DOMAINS?: string;
+  /** Comma-separated hosts for booking pages, e.g. "book.example.com", at most one per domain. Optional. */
+  BOOKING_HOSTS?: string;
   /** Gets an email when something waits for the owner. Use an address no agent can read. */
   OWNER_EMAIL: string;
   /**

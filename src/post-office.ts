@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import * as backup from "./backup";
+import * as calendar from "./calendar-store";
 import * as files from "./file-store";
 import * as guard from "./guard-store";
 import * as oauth from "./oauth-store";
@@ -12,6 +13,7 @@ import { extractCodes, extractLinks, htmlToText, signInLinks, visible } from "./
 import { bareAddress } from "./inbound";
 import { emailOwner } from "./notify";
 import { deliverWebhook } from "./webhooks";
+import type { Booking, Calendar } from "./calendar";
 import type { Attachment, Env, Message, NewMessage } from "./types";
 
 const MAX_WAIT_MS = 240_000;
@@ -53,7 +55,7 @@ export class PostOffice extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
-    this.sql.exec(SCHEMA + oauth.OAUTH_SCHEMA + guard.GUARD_SCHEMA + files.FILE_SCHEMA + passkey.PASSKEY_SCHEMA);
+    this.sql.exec(SCHEMA + oauth.OAUTH_SCHEMA + guard.GUARD_SCHEMA + files.FILE_SCHEMA + passkey.PASSKEY_SCHEMA + calendar.CALENDAR_SCHEMA);
     if (!this.sql.exec("SELECT * FROM message LIMIT 0").columnNames.includes("bcc_addrs")) this.sql.exec("ALTER TABLE message ADD COLUMN bcc_addrs TEXT");
     // Inboxes given to an agent before agents also got the older mail.
     ctx.storage.transactionSync(() => {
@@ -163,6 +165,17 @@ export class PostOffice extends DurableObject<Env> {
   createSession(hash: string, ttlMs: number) { passkey.createSession(this.sql, hash, ttlMs); }
   validSession(hash: string) { return passkey.validSession(this.sql, hash); }
   endSession(hash: string) { passkey.endSession(this.sql, hash); }
+  calendars() { return calendar.calendars(this.sql); }
+  calendarOf(domain: string) { return calendar.calendarOf(this.sql, domain); }
+  saveCalendar(c: Calendar) { calendar.saveCalendar(this.sql, c); }
+  slots(c: Calendar) { return calendar.slots(this.sql, c); }
+  book(c: Calendar, startsAt: string, guest: calendar.Guest, cancelHash: string): Booking | "taken" | "limit" { return calendar.book(this.sql, c, startsAt, guest, cancelHash); }
+  setBookingMessage(bookingId: string, messageId: string) { calendar.setBookingMessage(this.sql, bookingId, messageId); }
+  bookingByCancelHash(hash: string) { return calendar.bookingByCancelHash(this.sql, hash); }
+  cancelBooking(bookingId: string) { return calendar.cancelBooking(this.sql, bookingId); }
+  block(startsAt: string, endsAt: string) { calendar.block(this.sql, startsAt, endsAt); }
+  unblock(blockId: string) { calendar.unblock(this.sql, blockId); }
+  agenda() { return calendar.agenda(this.sql); }
   conversationOf(m: threads.Reply) { return threads.conversationOf(this.sql, m); }
   hasOlderMail(address: string) { return older.hasOlderMail(this.sql, address); }
   mailboxes() { return view.mailboxes(this.sql); }

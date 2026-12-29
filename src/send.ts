@@ -21,6 +21,8 @@ const FULL_PREVIEW_CHARS = 20_000;
 
 export interface Outgoing {
   inbox_id: string;
+  /** Shown next to the address. Only agent-mail itself sets it, for booking emails. */
+  from_name?: string;
   to: string[];
   cc?: string[];
   bcc?: string[];
@@ -158,7 +160,7 @@ async function sendExternal(env: Env, out: Outgoing, isLocal: (a: string) => boo
   if (out.references?.length) headers["References"] = out.references.join(" ");
   const [to, cc, bcc] = [only(out.to), only(out.cc), only(out.bcc)];
   const result = await env.EMAIL.send({
-    from: out.inbox_id,
+    from: out.from_name ? { name: out.from_name, email: out.inbox_id } : out.inbox_id,
     ...(to.length ? { to } : cc.length ? { cc } : { bcc }),
     ...(to.length && cc.length ? { cc } : {}),
     ...(bcc.length ? { bcc } : {}),

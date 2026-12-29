@@ -9,6 +9,7 @@ Use **Report a vulnerability** on this repository's Security tab. Do not open a 
 - Only the owner's passkey opens the UI or approves an agent. The server checks every signature, and each challenge works once.
 - An agent reaches only its own inboxes.
 - Email to a new outside address, with files, or with a likely secret waits for the owner.
+- A booking page is public, and off until the owner turns it on. It never shows the call's place, the inbox or other bookings. The confirmation email repeats only the visitor's name, without anything that looks like a link. At most 20 bookings a day, and 2 upcoming ones for each email address.
 - Agents' access tokens, browser sessions and file links are stored only as hashes.
 
 ## What it does not protect against

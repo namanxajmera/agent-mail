@@ -42,6 +42,17 @@ Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client 
 
 **Approvals per domain:** open a domain in the sidebar and press the sliders icon next to its name. There you choose whether you approve every outside email from that domain, or only the first one to each new address.
 
+**Calendar** shows your bookings by day and month. Block a time there, cancel a booking, or set up a booking page.
+
+## Booking pages
+
+Each domain can have a public page where people book a call with you. Open **Calendar**, choose the domain, then set your hours, the length, the video link, the inbox that sends the emails, and the colors.
+
+- The visitor sees free times in their own time zone. They get a confirmation with a calendar file and a link to cancel. You get an email too.
+- The page is at `https://mail.your-domain.com/book/your-domain.com`. Set `BOOKING_HOSTS` to give it its own address, which serves nothing else.
+- You are one person, so a booking on one page takes that time on the others.
+- It does not read another calendar. Block the times when you are busy.
+
 ## Safety
 
 - The first email from an agent to a new outside address waits for you. So does every email to an outside address that has files, or that looks like it holds a password, a key, a code or a sign-in link.
@@ -86,6 +97,7 @@ Environment variables for `npm run deploy`. Lists are comma-separated addresses,
 | --- | --- |
 | `APP_HOST` | Address of the UI and MCP server. Default `mail.` plus `DOMAIN`. |
 | `EXTRA_DOMAINS` | More domains to serve. |
+| `BOOKING_HOSTS` | Own addresses for booking pages, e.g. `book.your-domain.com`. At most one for each domain. |
 | `APPROVE_EVERY_SEND` | Inboxes whose agent has every outside email wait for you. This is only the default: once you save a choice for a domain in the UI, that choice wins for all its inboxes, and this list no longer counts there. |
 | `RESERVED_ADDRESSES` | Addresses an agent gets only with your approval. |
 | `FORWARD_INBOUND` | Inboxes whose mail is also forwarded to `FORWARD_INBOUND_TO`. |

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>/*TITLE*/</title>
+<style>
+/* --bg, --ink, --accent and --on-accent come from the calendar's colors. */
+:root{/*COLORS*/;--muted:color-mix(in srgb,var(--ink) 68%,var(--bg));--line:color-mix(in srgb,var(--ink) 16%,var(--bg));--tint:color-mix(in srgb,var(--accent) 10%,var(--bg))}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:860px;margin:0 auto;padding:28px 24px 72px}
+.site{font-size:14px;color:var(--muted);text-decoration:none}
+.site:hover{color:var(--ink)}
+h1{font-size:30px;line-height:1.2;font-weight:600;letter-spacing:-.015em;margin:36px 0 4px;overflow-wrap:anywhere}
+h2{font-size:16px;font-weight:600;margin:0}
+p{margin:0}
+.sub{color:var(--muted)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:none}
+button.primary,a.primary{display:inline-block;padding:11px 20px;border:0;background:var(--accent);color:var(--on-accent);font-weight:500;text-decoration:none}
+button.primary:hover,a.primary:hover{opacity:.88}
+button:disabled{cursor:default}
+button.primary:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#pick{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:28px 48px;margin-top:32px}
+.month{display:flex;align-items:center;gap:4px;margin-bottom:12px}
+.month h2{flex:1}
+.month button{width:44px;height:44px;border:0;font-size:20px;line-height:1}
+.month button:disabled{opacity:.25}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.days small{color:var(--muted);font-size:13px;padding-bottom:6px}
+.days button{height:48px;padding:0;border-color:transparent;font-variant-numeric:tabular-nums}
+.days button:disabled{color:var(--muted);opacity:.5}
+.days button:not(:disabled){background:var(--tint);font-weight:600}
+.days button:not(:disabled):hover{border-color:var(--accent)}
+.days button[aria-pressed=true]{background:var(--accent)!important;color:var(--on-accent)}
+.zone{margin-top:20px;font-size:14px;color:var(--muted)}
+.zone select{display:block;width:100%;max-width:320px;margin-top:4px}
+#day{line-height:44px;margin-bottom:12px}
+#times{display:grid;gap:8px;max-height:440px;overflow-y:auto;padding:3px;margin:-3px}
+#times button{height:46px;font-variant-numeric:tabular-nums}
+#times button:hover{border-color:var(--accent);background:var(--tint)}
+form{display:grid;gap:18px;max-width:440px;margin-top:28px}
+label{display:grid;gap:5px;font-weight:500}
+label small{color:var(--muted);font-weight:400;font-size:inherit}
+input,textarea,select{width:100%;padding:10px 12px;border:1px solid color-mix(in srgb,var(--ink) 45%,var(--bg));border-radius:0;background:var(--bg)}
+textarea{resize:vertical;min-height:96px}
+.chosen{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin-top:28px;padding:14px 0;border-block:1px solid var(--line);max-width:440px}
+.chosen b{font-weight:600}
+.link{border:0;padding:0;text-decoration:underline;text-underline-offset:3px;color:var(--muted)}
+.link:hover{color:var(--ink)}
+#status:empty{display:none}
+#status{font-weight:500;margin-top:20px}
+form+#status{margin-top:16px}
+.done{max-width:480px}
+.done p{margin-top:14px}
+.done .primary{margin-top:28px}
+@media (max-width:700px){.wrap{padding:20px 18px 56px}h1{margin-top:28px;font-size:26px}#pick{grid-template-columns:minmax(0,1fr);gap:24px;margin-top:24px}#times{grid-template-columns:repeat(2,minmax(0,1fr));max-height:none}}
+</style>
+<div class="wrap">
+  <a class="site"></a>
+  <main></main>
+  <noscript><p>This page needs JavaScript.</p></noscript>
+</div>
+<script>
+// The server puts what to show here: see bookPage in pages.ts.
+const state = /*STATE*/null;
+const main = document.querySelector("main"), site = document.querySelector(".site");
+site.textContent = state.name;
+if (state.domain) site.href = "https://" + state.domain;
+
+/** Builds an element. Text always goes in as text, never as HTML. */
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false && c !== ""));
+  return node;
+}
+async function call(path, body) {
+  const res = await fetch(state.base + path, body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error || "Something went wrong. Try again."), { status: res.status });
+  return data;
+}
+
+let zone = Intl.DateTimeFormat().resolvedOptions().timeZone || state.timeZone;
+const show = (at, options) => new Intl.DateTimeFormat("en-US", { timeZone: zone, ...options }).format(new Date(at));
+const time = (at) => show(at, { timeStyle: "short" });
+const dayOf = (at) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(at));
+const long = (at) => show(at, { weekday: "long", month: "long", day: "numeric" });
+const range = ({ startsAt, endsAt }) => `${long(startsAt)}, ${time(startsAt)} to ${time(endsAt)}`;
+const zoneName = () => zone.replaceAll("_", " ");
+const status = el("p", { id: "status", role: "alert" });
+const heading = () => [el("h1", {}, state.title), el("p", { className: "sub" }, state.minutes + " minutes")];
+
+function message(title, ...parts) {
+  const h1 = el("h1", { tabIndex: -1 }, title);
+  main.replaceChildren(el("div", { className: "done" }, h1, parts));
+  return h1;
+}
+
+let slots = [], day = "", month = "";
+// What the visitor typed, kept when they go back to pick another time.
+const typed = { name: "", email: "", notes: "" };
+
+async function load() {
+  slots = (await call("/slots")).slots;
+  day = slots.length ? dayOf(slots[0]) : "";
+  month = day.slice(0, 7);
+}
+function pick(error = "") {
+  status.textContent = error;
+  if (!slots.length) return void main.replaceChildren(...heading(), status, el("p", { style: "margin-top:28px" }, "There is no free time right now. Check back in a few days."));
+  const open = new Set(slots.map(dayOf)), months = [...new Set([...open].map((d) => d.slice(0, 7)))];
+  const first = new Date(month + "-01T00:00:00Z"), count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  const turn = (by, label, sign) => el("button", { type: "button", ariaLabel: label, disabled: !months[months.indexOf(month) + by], onclick: () => {
+    month = months[months.indexOf(month) + by];
+    day = [...open].find((d) => d.startsWith(month));
+    pick();
+    main.querySelector(`[aria-label="${label}"]`).focus();
+  } }, sign);
+  const cells = Array.from({ length: count }, (_, i) => {
+    const date = `${month}-${String(i + 1).padStart(2, "0")}`;
+    const cell = el("button", { type: "button", disabled: !open.has(date), ariaPressed: String(date === day), onclick: () => {
+      day = date;
+      pick();
+      main.querySelector(".days [aria-pressed=true]").focus();
+      if (matchMedia("(max-width:700px)").matches) document.getElementById("day").scrollIntoView({ behavior: "smooth", block: "start" });
+    } }, String(i + 1));
+    cell.ariaLabel = new Date(date + "T00:00:00Z").toLocaleDateString("en-US", { timeZone: "UTC", weekday: "long", month: "long", day: "numeric" });
+    return cell;
+  });
+  cells[0].style.gridColumnStart = first.getUTCDay() + 1;
+  const today = slots.filter((s) => dayOf(s) === day);
+  const zones = [...new Set([zone, state.timeZone, ...Intl.supportedValuesOf("timeZone")])].sort();
+  main.replaceChildren(...heading(), status, el("div", { id: "pick" },
+    el("div", {}, el("div", { className: "month" }, el("h2", {}, first.toLocaleDateString("en-US", { timeZone: "UTC", month: "long", year: "numeric" })), turn(-1, "Previous month", "‹"), turn(1, "Next month", "›")),
+      el("div", { className: "days" }, ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => el("small", { ariaHidden: "true" }, d)), cells),
+      el("label", { className: "zone" }, "Times are shown in", el("select", { onchange: (e) => {
+        const at = slots.find((s) => dayOf(s) === day);
+        zone = e.target.value;
+        day = dayOf(at);
+        month = day.slice(0, 7);
+        pick();
+        main.querySelector(".zone select").focus();
+      } }, zones.map((z) => el("option", { value: z, selected: z === zone }, z.replaceAll("_", " ")))))),
+    el("div", {}, el("h2", { id: "day" }, long(today[0])), el("div", { id: "times" }, today.map((s) => el("button", { type: "button", onclick: () => details(s) }, time(s)))))));
+}
+
+function details(startsAt) {
+  status.textContent = "";
+  const field = (key, label, input) => el("label", {}, label, Object.assign(input, { name: key, value: typed[key], oninput: () => { typed[key] = input.value; } }));
+  const button = el("button", { className: "primary" }, "Book this time");
+  const name = el("input", { required: true, maxLength: 100, autocomplete: "name" });
+  const form = el("form", { onsubmit: async (e) => {
+    e.preventDefault();
+    status.textContent = "";
+    button.disabled = true;
+    button.textContent = "Booking";
+    try {
+      const { booking, isEmailed } = await call("/book", { startsAt, ...typed, timeZone: zone });
+      message("You are booked", el("p", {}, range(booking)), el("p", { className: "sub" }, zoneName()),
+        el("p", {}, isEmailed ? `The details are on their way to ${typed.email}.` : "The confirmation email could not be sent, so write this time down."),
+        state.domain && el("a", { className: "primary", href: "https://" + state.domain }, "Back to " + state.name)).focus();
+      scrollTo(0, 0);
+    } catch (err) {
+      // Someone else was faster: show what is left.
+      if (err.status === 409) { await load().catch(() => {}); return pick(err.message); }
+      status.textContent = err.message;
+      button.disabled = false;
+      button.textContent = "Book this time";
+    }
+  } }, field("name", "Name", name), field("email", "Email", el("input", { type: "email", required: true, maxLength: 254, autocomplete: "email" })),
+  field("notes", el("span", {}, "What should we talk about? ", el("small", {}, "Optional")), el("textarea", { maxLength: 2000 })), el("div", {}, button));
+  main.replaceChildren(...heading(), el("div", { className: "chosen" }, el("b", {}, range({ startsAt, endsAt: Date.parse(startsAt) + state.minutes * 60_000 })),
+    el("button", { type: "button", className: "link", onclick: () => pick() }, "Change")), form, status);
+  name.focus();
+  scrollTo(0, 0);
+}
+
+function cancel(booking) {
+  zone = booking.timeZone;
+  const again = state.isOpen && el("a", { className: "primary", href: state.base + "/" }, "Pick another time");
+  if (booking.isCancelled) return message("This call is cancelled", el("p", {}, range(booking)), again);
+  if (Date.parse(booking.endsAt) < Date.now()) return message("This call is over", el("p", {}, range(booking)), again);
+  const button = el("button", { className: "primary", onclick: async () => {
+    button.disabled = true;
+    try {
+      await call("/cancel/" + location.pathname.split("/").pop(), {});
+      message("Your call is cancelled", el("p", {}, range(booking)), again).focus();
+    } catch (err) { status.textContent = err.message; button.disabled = false; }
+  } }, "Cancel this call");
+  message("Cancel your call?", el("p", {}, state.title), el("p", {}, range(booking)), el("p", { className: "sub" }, zoneName()), button, status);
+}
+
+if (state.message) message(state.message);
+else if (state.booking) cancel(state.booking);
+else load().then(() => pick(), (err) => message(err.message));
+</script>
+</html>
