@@ -42,6 +42,8 @@ export default defineConfig({
       triggers.email({ addresses: split(ADDRESSES) }),
       // The nightly backup, in UTC.
       triggers.scheduled({ schedule: "0 9 * * *" }),
+      // Booking reminders. src/index.ts names this schedule too.
+      triggers.scheduled({ schedule: "*/5 * * * *" }),
     ],
     env: {
       ...Object.fromEntries(vars.flatMap(([key, value]) => (value ? [[key, bindings.text(value)]] : []))),

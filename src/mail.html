@@ -592,7 +592,7 @@ const views = {
         el("div", { className: "pair" }, field("Length", f.minutes), field("Your time zone", f.timeZone)),
         el("p", { className: "label" }, "Hours"), el("div", { className: "hours" }, [1, 2, 3, 4, 5, 6, 0].flatMap((n) => days[n].nodes)),
         field("Where", f.place, "A video link or a phone number. Only people who booked get it."),
-        field("Send emails from", f.inboxId, "Confirmations go out without your approval. Replies arrive in this inbox."),
+        field("Send emails from", f.inboxId, "Visitors get a confirmation, and a reminder an hour before the call, without your approval. Replies arrive in this inbox."),
         el("div", { className: "pair" }, field("Hours of notice", f.noticeHours), field("Days ahead", f.daysAhead)),
         el("div", { className: "pair" }, field("Background", f.background), field("Buttons", f.accent)),
         el("div", { className: "decide" }, action("Save", "primary", "calendar", () => ({ domain, isOpen: isOpen.checked, hours: days.map((d) => d.read()),

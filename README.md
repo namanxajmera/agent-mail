@@ -48,7 +48,7 @@ Use the URL `https://mail.your-domain.com/mcp`. There is no API key. The client 
 
 Each domain can have a public page where people book a call with you. Open **Calendar**, choose the domain, then set your hours, the length, the video link, the inbox that sends the emails, and the colors.
 
-- The visitor sees free times in their own time zone. They get a confirmation with a calendar file and a link to cancel. You get an email too.
+- The visitor sees free times in their own time zone. They get a confirmation with a calendar file and a link to cancel, and a reminder an hour before the call. You get an email for each booking and cancellation.
 - The page is at `https://mail.your-domain.com/book/your-domain.com`. Set `BOOKING_HOSTS` to give it its own address, which serves nothing else.
 - You are one person, so a booking on one page takes that time on the others.
 - It does not read another calendar. Block the times when you are busy.

@@ -35,6 +35,8 @@ export interface Booking {
   isCancelled: boolean;
   /** The confirmation email, so that a later email goes on with the same conversation. */
   messageId: string | null;
+  /** The last part of the link that cancels it. The visitor gets it by email, and the owner's API leaves it out. */
+  cancelToken: string;
 }
 
 export type Busy = { startsAt: string; endsAt: string };

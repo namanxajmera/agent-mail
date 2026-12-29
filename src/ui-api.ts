@@ -56,7 +56,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     }
     case "GET /api/calendar": {
       const [calendars, mailboxes, agenda] = await Promise.all([office.calendars(), office.mailboxes(), office.agenda()]);
-      return json({ ...agenda, pages: domains(env).map((domain) => ({
+      return json({ blocks: agenda.blocks, bookings: agenda.bookings.map(({ cancelToken, ...b }) => b), pages: domains(env).map((domain) => ({
         domain, url: bookingUrl(env, domain), settings: calendars.find((c) => c.domain === domain) ?? null,
         inboxes: mailboxes.filter((m) => m.isOpen && m.address.endsWith(`@${domain}`) && !m.address.startsWith("*")).map((m) => m.address),
       })) });

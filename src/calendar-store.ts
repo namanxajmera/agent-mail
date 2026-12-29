@@ -5,15 +5,19 @@ import { freeSlots, type Booking, type Busy, type Calendar } from "./calendar";
 export const CALENDAR_SCHEMA = `
 CREATE TABLE IF NOT EXISTS calendar (domain TEXT PRIMARY KEY, settings TEXT NOT NULL, changed_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS booking (booking_id TEXT PRIMARY KEY, domain TEXT NOT NULL, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL,
-  name TEXT NOT NULL, email TEXT NOT NULL, notes TEXT NOT NULL, time_zone TEXT NOT NULL, cancel_hash TEXT NOT NULL UNIQUE, message_id TEXT,
-  created_at TEXT NOT NULL, cancelled_at TEXT);
+  name TEXT NOT NULL, email TEXT NOT NULL, notes TEXT NOT NULL, time_zone TEXT NOT NULL, cancel_token TEXT NOT NULL UNIQUE, message_id TEXT,
+  created_at TEXT NOT NULL, cancelled_at TEXT, reminded_at TEXT);
 CREATE INDEX IF NOT EXISTS booking_time ON booking (ends_at);
 CREATE TABLE IF NOT EXISTS blocked_time (block_id TEXT PRIMARY KEY, starts_at TEXT NOT NULL, ends_at TEXT NOT NULL);`;
 
 // The page is public. These limits keep one visitor from filling the calendar, or using it to email strangers.
 const MAX_PER_EMAIL = 2;
 const MAX_PER_DAY = 20;
-const DAY_MS = 24 * 3600_000;
+const HOUR_MS = 3600_000;
+const DAY_MS = 24 * HOUR_MS;
+/** The visitor gets a reminder this long before the call, unless they booked it less than two hours ahead: then the confirmation is enough. */
+const REMIND_MS = HOUR_MS;
+const REMIND_IF_BOOKED_MS = 2 * HOUR_MS;
 /** How far back the owner's calendar goes. */
 const HISTORY_DAYS = 180;
 
@@ -43,7 +47,7 @@ export function slots(sql: SqlStorage, c: Calendar): string[] {
 }
 
 /** Books a slot, or says why not. Nothing else runs between the check and the insert, so two visitors cannot get the same slot. */
-export function book(sql: SqlStorage, c: Calendar, startsAt: string, guest: Guest, cancelHash: string): Booking | "taken" | "limit" {
+export function book(sql: SqlStorage, c: Calendar, startsAt: string, guest: Guest, cancelToken: string): Booking | "taken" | "limit" {
   if (!slots(sql, c).includes(startsAt)) return "taken";
   const now = new Date().toISOString();
   const count = (where: string, ...values: string[]) => Number(sql.exec(`SELECT COUNT(*) AS n FROM booking WHERE ${where}`, ...values).one().n);
@@ -51,18 +55,18 @@ export function book(sql: SqlStorage, c: Calendar, startsAt: string, guest: Gues
   // Cancelled ones count here, or booking and cancelling in turn would send emails without end.
   if (count("created_at > ?", new Date(Date.now() - DAY_MS).toISOString()) >= MAX_PER_DAY) return "limit";
   return toBooking(sql.exec(
-    `INSERT INTO booking (booking_id, domain, starts_at, ends_at, name, email, notes, time_zone, cancel_hash, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+    `INSERT INTO booking (booking_id, domain, starts_at, ends_at, name, email, notes, time_zone, cancel_token, created_at, reminded_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     crypto.randomUUID(), c.domain, startsAt, new Date(Date.parse(startsAt) + c.minutes * 60_000).toISOString(),
-    guest.name, guest.email, guest.notes, guest.timeZone, cancelHash, now).one());
+    guest.name, guest.email, guest.notes, guest.timeZone, cancelToken, now, Date.parse(startsAt) - Date.now() < REMIND_IF_BOOKED_MS ? now : null).one());
 }
 
 export function setBookingMessage(sql: SqlStorage, bookingId: string, messageId: string): void {
   sql.exec("UPDATE booking SET message_id = ? WHERE booking_id = ?", messageId, bookingId);
 }
 
-export function bookingByCancelHash(sql: SqlStorage, hash: string): Booking | null {
-  const row = sql.exec("SELECT * FROM booking WHERE cancel_hash = ?", hash).toArray()[0];
+export function bookingByCancelToken(sql: SqlStorage, token: string): Booking | null {
+  const row = sql.exec("SELECT * FROM booking WHERE cancel_token = ?", token).toArray()[0];
   return row ? toBooking(row) : null;
 }
 
@@ -71,6 +75,17 @@ export function cancelBooking(sql: SqlStorage, bookingId: string): Booking | nul
   const now = new Date().toISOString();
   const row = sql.exec("UPDATE booking SET cancelled_at = ?1 WHERE booking_id = ?2 AND cancelled_at IS NULL AND ends_at > ?1 RETURNING *", now, bookingId).toArray()[0];
   return row ? toBooking(row) : null;
+}
+
+/** The bookings whose reminder is due. They are marked here, before the emails go out, so no visitor gets two. */
+export function takeReminders(sql: SqlStorage, now: number): Booking[] {
+  return sql.exec("UPDATE booking SET reminded_at = ?1 WHERE cancelled_at IS NULL AND reminded_at IS NULL AND starts_at > ?1 AND starts_at <= ?2 RETURNING *",
+    new Date(now).toISOString(), new Date(now + REMIND_MS).toISOString()).toArray().map(toBooking);
+}
+
+/** Lets the next run try again after an email failed. */
+export function returnReminder(sql: SqlStorage, bookingId: string): void {
+  sql.exec("UPDATE booking SET reminded_at = NULL WHERE booking_id = ?", bookingId);
 }
 
 export function block(sql: SqlStorage, startsAt: string, endsAt: string): void {
@@ -94,6 +109,6 @@ export function agenda(sql: SqlStorage) {
 function toBooking(r: Record<string, SqlStorageValue>): Booking {
   return {
     bookingId: String(r.booking_id), domain: String(r.domain), startsAt: String(r.starts_at), endsAt: String(r.ends_at), name: String(r.name),
-    email: String(r.email), notes: String(r.notes), timeZone: String(r.time_zone), isCancelled: !!r.cancelled_at, messageId: r.message_id ? String(r.message_id) : null,
+    email: String(r.email), notes: String(r.notes), timeZone: String(r.time_zone), isCancelled: !!r.cancelled_at, messageId: r.message_id ? String(r.message_id) : null, cancelToken: String(r.cancel_token),
   };
 }

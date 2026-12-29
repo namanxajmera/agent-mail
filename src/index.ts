@@ -1,4 +1,4 @@
-import { bookingRoute, handleBooking } from "./booking";
+import { bookingRoute, handleBooking, sendReminders } from "./booking";
 import { handleFiles } from "./files";
 import { handleInbound } from "./inbound";
 import { handleMcp } from "./mcp";
@@ -11,6 +11,9 @@ import type { Env } from "./types";
 import { handleApi } from "./ui-api";
 
 export { PostOffice } from "./post-office";
+
+/** The same as in cloudflare.config.ts. */
+const REMINDER_SCHEDULE = "*/5 * * * *";
 
 /** Public POST endpoints, limited per IP. */
 const SIGN_IN_PATHS = ["/authorize", "/register", "/login", "/passkey/options", "/setup", "/setup/options"];
@@ -41,8 +44,9 @@ export default {
     await handleInbound(message, env);
   },
 
-  /** The nightly backup. */
-  async scheduled(_event, env) {
+  /** The nightly backup, and the booking reminders every few minutes. */
+  async scheduled(event, env) {
+    if (event.cron === REMINDER_SCHEDULE) return sendReminders(env, event.scheduledTime);
     try {
       console.log(`Backup finished: ${await env.POST_OFFICE.getByName("mail").backUp()}`);
     } catch (e) {

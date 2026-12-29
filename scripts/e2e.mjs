@@ -673,6 +673,16 @@ check("the new name reconnects to the same inbox", (await inboxIds((await connec
   const ics = await (await fetch(`${BASE}/api/file?${new URLSearchParams({ inbox: confirmation.inbox_id, message: confirmation.message_id, id: confirmation.attachments[0].attachment_id })}`, { headers: { cookie } })).text();
   check("the calendar file is valid", ics.includes(`DTSTART:${start.replace(/[-:]|\.000/g, "")}\r\n`) && ics.includes("METHOD:PUBLISH") && ics.split("\r\n").every((l) => Buffer.byteLength(l) <= 75), ics);
 
+  const remind = (at) => fetch(`${BASE}/cdn-cgi/local/scheduled?${new URLSearchParams({ cron: "*/5 * * * *", time: String(at) })}`).then((r) => r.status);
+  await remind(Date.parse(start) - 61 * 60_000);
+  check("no reminder goes out more than an hour ahead", (await readMail()).length === 1);
+  await remind(Date.parse(start) - 59 * 60_000);
+  await remind(Date.parse(start) - 54 * 60_000);
+  const reminders = (await readMail()).slice(1);
+  check("the visitor gets one reminder, with the place and the cancel link", reminders.length === 1 && reminders[0].subject.startsWith("Reminder") && reminders[0].text.includes(settings.place)
+    && reminders[0].text.includes(confirmation.text.match(/\/cancel\/\S+/)[0]) && !reminders[0].attachments?.length, reminders);
+  check("the owner's page does not get the cancel link", !("cancelToken" in booked) && !!booked.bookingId);
+
   const cancelPath = new URL(confirmation.text.match(/https:\/\/\S+\/cancel\/\S+/)[0]).pathname;
   check("opening the cancel link cancels nothing", (await visit(cancelPath)).status === 200 && (await ui("calendar")).bookings.length === 1);
   check("a wrong cancel link finds nothing", (await visit(`/cancel/${"x".repeat(43)}`)).text.includes("not found") && (await visit("/cancel")).status === 404);
@@ -683,6 +693,8 @@ check("the new name reconnects to the same inbox", (await inboxIds((await connec
   check("the owner can cancel", again.status === 200 && (await act("booking", { id: second.bookingId })).status === 200 && (await ui("calendar")).bookings.length === 0);
   const told = (await ui(`threads?inbox=${calendarInbox}`))[0];
   check("the visitor hears that it is cancelled, in the same conversation", told.subject.startsWith("Cancelled") && told.count === 2, told);
+  await remind(Date.parse(free[20]) - 30 * 60_000);
+  check("a cancelled booking gets no reminder", (await ui(`threads?inbox=${calendarInbox}`))[0].count === 2);
   await act("block", { action: "add", startsAt: free[30], endsAt: free[32] });
   const blocked = await slotsNow();
   check("a blocked time is not offered", !blocked.includes(free[30]) && !blocked.includes(free[31]) && blocked.includes(free[32]));

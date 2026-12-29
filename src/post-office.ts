@@ -169,10 +169,12 @@ export class PostOffice extends DurableObject<Env> {
   calendarOf(domain: string) { return calendar.calendarOf(this.sql, domain); }
   saveCalendar(c: Calendar) { calendar.saveCalendar(this.sql, c); }
   slots(c: Calendar) { return calendar.slots(this.sql, c); }
-  book(c: Calendar, startsAt: string, guest: calendar.Guest, cancelHash: string): Booking | "taken" | "limit" { return calendar.book(this.sql, c, startsAt, guest, cancelHash); }
+  book(c: Calendar, startsAt: string, guest: calendar.Guest, cancelToken: string): Booking | "taken" | "limit" { return calendar.book(this.sql, c, startsAt, guest, cancelToken); }
   setBookingMessage(bookingId: string, messageId: string) { calendar.setBookingMessage(this.sql, bookingId, messageId); }
-  bookingByCancelHash(hash: string) { return calendar.bookingByCancelHash(this.sql, hash); }
+  bookingByCancelToken(token: string) { return calendar.bookingByCancelToken(this.sql, token); }
   cancelBooking(bookingId: string) { return calendar.cancelBooking(this.sql, bookingId); }
+  takeReminders(now: number) { return calendar.takeReminders(this.sql, now); }
+  returnReminder(bookingId: string) { calendar.returnReminder(this.sql, bookingId); }
   block(startsAt: string, endsAt: string) { calendar.block(this.sql, startsAt, endsAt); }
   unblock(blockId: string) { calendar.unblock(this.sql, blockId); }
   agenda() { return calendar.agenda(this.sql); }

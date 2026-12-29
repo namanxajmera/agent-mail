@@ -2,7 +2,7 @@ import { storeUpload } from "./attachments";
 import { calendarFile, isTimeZone, safeName, when, type Booking, type Calendar } from "./calendar";
 import { domainOf, domains, normalizeAddress } from "./inbound";
 import { emailOwner } from "./notify";
-import { randomToken, sha256 } from "./oauth";
+import { randomToken } from "./oauth";
 import { bookPage } from "./pages";
 import { bodyOf, json } from "./passkey";
 import { deliver } from "./send";
@@ -54,7 +54,7 @@ export async function handleBooking(request: Request, env: Env, { domain, base, 
       return isOpen ? book(request, env, calendar) : json({ error: CLOSED }, 404);
     case "GET /cancel/:token":
     case "POST /cancel/:token": {
-      const booking = await office.bookingByCancelHash(await sha256(token));
+      const booking = await office.bookingByCancelToken(token);
       if (!calendar || booking?.domain !== domain) return bookPage(null, base, { message: "This booking was not found. Check that you opened the whole link." });
       if (request.method === "GET") return bookPage({ ...calendar, isOpen }, base, { booking });
       const cancelled = await office.cancelBooking(booking.bookingId);
@@ -76,14 +76,14 @@ async function book(request: Request, env: Env, calendar: Calendar): Promise<Res
   if (!/^[^\s@<>,;:"()]+@[^\s@<>,;:"()]+\.[^\s@<>,;:"()]+$/.test(guest.email) || guest.email.length > 254) return json({ error: "Enter your email address." }, 400);
   if (guest.notes.length > 2000) return json({ error: "Use at most 2,000 characters for the notes." }, 400);
   if (!guest.timeZone || !isTimeZone(guest.timeZone)) guest.timeZone = calendar.timeZone;
-  const office = env.POST_OFFICE.getByName("mail"), token = randomToken();
-  const booking = await office.book(calendar, read("startsAt"), guest, await sha256(token));
+  const office = env.POST_OFFICE.getByName("mail");
+  const booking = await office.book(calendar, read("startsAt"), guest, randomToken());
   if (booking === "taken") return json({ error: "That time was just taken. Pick another one." }, 409);
   if (booking === "limit") return json({ error: "No more bookings can be made here right now. Try again tomorrow." }, 429);
   // The booking stands even when an email fails, and the page says so.
   const [confirmation, notice] = await Promise.allSettled([
     emailGuest(env, calendar, booking, `Booked: ${calendar.title} with ${calendar.name}`, `Your call is booked.`,
-      `The attached file adds it to your calendar.\n\nTo cancel: ${bookingUrl(env, calendar.domain)}/cancel/${token}\nFor anything else, reply to this email.`),
+      `The attached file adds it to your calendar.\n\nTo cancel: ${cancelUrl(env, booking)}\nFor anything else, reply to this email.`),
     emailOwner(env, `https://${env.APP_HOST}`, `New booking: ${guest.name}, ${when(booking, calendar.timeZone)}`,
       `${guest.name} (${guest.email}) booked "${calendar.title}" on ${calendar.domain}.\n\n${when(booking, calendar.timeZone)}\n\n` +
         `${guest.notes ? `They wrote:\n${guest.notes.replace(/^/gm, "> ")}\n\n` : ""}See or cancel it: https://${env.APP_HOST}/#calendar`,
@@ -91,6 +91,23 @@ async function book(request: Request, env: Env, calendar: Calendar): Promise<Res
   ]);
   for (const r of [confirmation, notice]) if (r.status === "rejected") console.error("A booking email failed", String(r.reason));
   return json({ booking: { startsAt: booking.startsAt, endsAt: booking.endsAt }, isEmailed: confirmation.status === "fulfilled" });
+}
+
+const cancelUrl = (env: Env, b: Booking) => `${bookingUrl(env, b.domain)}/cancel/${b.cancelToken}`;
+
+/** Emails every visitor whose call starts within the hour. Runs every few minutes. */
+export async function sendReminders(env: Env, now: number): Promise<void> {
+  const office = env.POST_OFFICE.getByName("mail");
+  for (const booking of await office.takeReminders(now)) {
+    try {
+      const calendar = await office.calendarOf(booking.domain);
+      if (calendar) await emailGuest(env, calendar, booking, `Reminder: ${calendar.title} with ${calendar.name}`, "Your call is coming up.",
+        `Can't make it? Cancel here: ${cancelUrl(env, booking)}\nFor anything else, reply to this email.`, false);
+    } catch (e) {
+      console.error("A booking reminder failed", String(e));
+      await office.returnReminder(booking.bookingId);
+    }
+  }
 }
 
 /** Cancels a booking for the owner, and tells the visitor. */
@@ -107,15 +124,15 @@ export async function cancelForOwner(env: Env, bookingId: string): Promise<void>
 }
 
 /** Sends from the calendar's inbox, so the email is in the UI and a reply goes on with it. What the visitor wrote is not in it. */
-async function emailGuest(env: Env, c: Calendar, b: Booking, subject: string, opening: string, closing: string): Promise<void> {
+async function emailGuest(env: Env, c: Calendar, b: Booking, subject: string, opening: string, closing: string, hasFile = true): Promise<void> {
   const office = env.POST_OFFICE.getByName("mail");
-  const file = await storeUpload(env, SENDER, { filename: "call.ics", content_type: "text/calendar; charset=utf-8", bytes: new TextEncoder().encode(calendarFile(b, c, `${c.title} (${c.name})`)) });
+  const files = !hasFile ? [] : [await storeUpload(env, SENDER, { filename: "call.ics", content_type: "text/calendar; charset=utf-8", bytes: new TextEncoder().encode(calendarFile(b, c, `${c.title} (${c.name})`)) })];
   const sent = await deliver(env, SENDER, {
-    inbox_id: c.inboxId, from_name: c.name, to: [b.email], subject, attachments: [file],
+    inbox_id: c.inboxId, from_name: c.name, to: [b.email], subject, attachments: files,
     text: `Hi ${safeName(b.name)},\n\n${opening}\n\n${c.title} with ${c.name}\n${when(b, b.timeZone)}\n${c.place && !b.isCancelled ? `Where: ${c.place}\n` : ""}\n${closing}`,
     ...(b.messageId && { in_reply_to: b.messageId, references: [b.messageId] }),
   }, DAILY_EMAILS);
-  await office.claimUploads([file.attachment_id]);
+  await office.claimUploads(files.map((f) => f.attachment_id));
   if (!b.messageId) await office.setBookingMessage(b.bookingId, sent.message_id);
 }
 
