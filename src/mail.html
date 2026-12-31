@@ -99,6 +99,8 @@ button.file{font-weight:400}
 .decide{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;padding:14px 0;margin-top:20px;background:var(--panel);border-top:1px solid var(--line)}
 dialog{width:min(1100px,100vw - 48px);height:calc(100dvh - 48px);max-width:none;max-height:none;padding:0;border:0;border-radius:10px;background:var(--panel);color:var(--text);overflow:hidden}
 dialog[open]{display:flex;flex-direction:column}
+dialog.small{width:min(520px,100vw - 32px);height:fit-content}
+dialog.small .view{padding:20px 16px;min-height:96px}
 dialog::backdrop{background:rgb(0 0 0/.5)}
 dialog header{display:flex;align-items:center;gap:8px;padding:9px 10px 9px 16px;border-bottom:1px solid var(--line)}
 dialog header b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -106,6 +108,7 @@ dialog header small{flex:1;white-space:nowrap}
 dialog header a{padding:4px 6px;font-weight:500;white-space:nowrap}
 .view{flex:1;min-height:0;overflow:auto;display:grid;background:var(--bg)}
 .view img{max-width:100%;max-height:100%;margin:auto;object-fit:contain}
+.view audio{width:100%;margin:auto}
 .view iframe{height:100%;border-radius:0}
 .view pre{margin:0;padding:18px 20px;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.6 ui-monospace,Menlo,monospace;background:var(--panel)}
 .view .empty{margin:auto}
@@ -171,7 +174,7 @@ dd{margin:0}
   body.menu nav{transform:none;visibility:visible;box-shadow:0 0 0 100vw rgb(0 0 0/.35)}
   body:not(.open) #reader,body.open #list{display:none}
   .page{padding:16px 16px 48px}
-  dialog{width:100vw;height:100dvh;border-radius:0}
+  dialog:not(.small){width:100vw;height:100dvh;border-radius:0}
   .hours{grid-template-columns:minmax(0,1fr) auto;gap:2px 8px}
   .hours>button{grid-column:2}
   .hours>div{grid-column:1/-1;margin-bottom:8px}
@@ -397,12 +400,17 @@ function body(m) {
   return [frame, text, el("div", { className: "tools" }, images, m.text && swap)];
 }
 
-/** How the page can show a file: "image", "pdf", "sheet", "text", or "" when it cannot. */
+/** Audio by file ending. Senders often label it wrong, and Safari needs the right type to play it. */
+const AUDIO = { mp3: "audio/mpeg", m4a: "audio/mp4", aac: "audio/aac", wav: "audio/wav", ogg: "audio/ogg", oga: "audio/ogg", opus: "audio/ogg", flac: "audio/flac", weba: "audio/webm" };
+const audioType = ({ content_type: type, filename }) => AUDIO[/\.(\w+)$/.exec(filename)?.[1].toLowerCase()] ?? (/^audio\//i.test(type) ? type : "");
+
+/** How the page can show a file: "image", "audio", "pdf", "sheet", "text", or "" when it cannot. */
 function kindOf({ content_type: type, filename }) {
   if (/^image\/(png|jpe?g|gif|webp|avif|bmp|svg\+xml)/i.test(type)) return "image";
+  if (audioType({ content_type: type, filename })) return "audio";
   if (/^application\/pdf/i.test(type) || /\.pdf$/i.test(filename)) return "pdf";
   if (/^application\/vnd\.(openxmlformats-officedocument\.spreadsheetml\.sheet|ms-excel\.sheet\.macroenabled)/i.test(type) || /\.xls[xm]$/i.test(filename)) return "sheet";
-  if (/^image\/|^(audio|video)\//i.test(type)) return "";
+  if (/^(image|video)\//i.test(type)) return "";
   return /^text\/|^application\/(json|xml|csv|x-yaml|yaml)/i.test(type) || /\.(txt|md|csv|tsv|json|xml|ya?ml|log|ics|eml)$/i.test(filename) ? "text" : "";
 }
 
@@ -447,7 +455,7 @@ async function showBook(view, bytes) {
 
 const MAX_TEXT = 500_000;
 /**
- * Shows a file inside the page. Files come from strangers, so each is shown only as an image, a PDF, a table or plain text.
+ * Shows a file inside the page. Files come from strangers, so each is shown only as an image, a player, a PDF, a table or plain text.
  * An HTML file is shown as its source and never runs.
  */
 async function openFile(a, url) {
@@ -455,6 +463,7 @@ async function openFile(a, url) {
   const close = el("button", { className: "quiet", autofocus: true, onclick: () => viewer.close() }, "Close");
   const download = el("a", { href: url }, "Download");
   viewer.replaceChildren(el("header", {}, el("b", { title: a.filename }, a.filename), el("small", {}, size(a.size)), download, close), view);
+  viewer.className = kind === "audio" ? "small" : "";
   viewer.showModal();
   if (!kind) return;
   try {
@@ -468,9 +477,10 @@ async function openFile(a, url) {
       return;
     }
     if (kind === "sheet") return await showBook(view, bytes);
-    const local = URL.createObjectURL(new Blob([bytes], { type: kind === "pdf" ? "application/pdf" : a.content_type }));
+    const local = URL.createObjectURL(new Blob([bytes], { type: kind === "pdf" ? "application/pdf" : kind === "audio" ? audioType(a) : a.content_type }));
     viewer.addEventListener("close", () => URL.revokeObjectURL(local), { once: true });
     if (kind === "pdf") view.replaceChildren(el("iframe", { src: local, title: a.filename }));
+    else if (kind === "audio") view.replaceChildren(el("audio", { src: local, controls: true, ariaLabel: a.filename, onerror: () => view.replaceChildren(empty("This audio could not be played. Download the file to hear it.")) }));
     else view.replaceChildren(el("img", { src: local, alt: a.filename, onerror: () => view.replaceChildren(empty("This image could not be shown.")) }));
   } catch (err) {
     view.replaceChildren(empty(err.message));

@@ -187,7 +187,7 @@ load();`;
 /** The mail UI. Email HTML shows in a script-less frame that inherits this policy, so img-src must allow remote images. */
 export function mailPage(): Response {
   const nonce = crypto.randomUUID();
-  return html(mail.replace("/*TOKENS*/", TOKENS).replace("<script>", `<script nonce="${nonce}">`).replace("/*XLSX*/", () => xlsx), nonce, "; img-src https: data: blob:; frame-src blob:");
+  return html(mail.replace("/*TOKENS*/", TOKENS).replace("<script>", `<script nonce="${nonce}">`).replace("/*XLSX*/", () => xlsx), nonce, "; img-src https: data: blob:; media-src blob:; frame-src blob:");
 }
 
 /**

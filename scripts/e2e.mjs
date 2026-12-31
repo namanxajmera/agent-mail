@@ -221,6 +221,7 @@ const file = await tool("get_attachment", { inboxId: inboxB, messageId: withFile
 check("the file arrives", file.text === "hello file" && (await (await fetch(file.downloadUrl)).text()) === "hello file", file);
 const fileUrl = `${BASE}/api/file?${new URLSearchParams({ inbox: inboxB, message: withFile.messageId, id: upload.attachmentId })}`;
 check("the owner can download it, others cannot", (await (await fetch(fileUrl, { headers: { cookie } })).text()) === "hello file" && (await fetch(fileUrl)).status === 401);
+check("the mail page may play audio files, only ones it loaded itself", / media-src blob:;/.test((await fetch(`${BASE}/`, { headers: { cookie } })).headers.get("content-security-policy")));
 
 // Mail to outside addresses waits for the owner
 
